@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 (2026-12-06)
+
+### Fixed
+- Quick setup now works with chatbots that send **multipart/form-data** (for example Firefox "Copy as cURL" with `------geckoformboundary…`). The message field is found and replaced; other fields such as `conversation_id` are kept.
+- "The message you typed" ignores stray `\r\n` characters and extra spaces copied along with the text.
+- Non-ASCII text (Arabic, etc.) inside `$'…'` bash strings is no longer garbled.
+
 ## 1.0.0 (2026-12-06)
 
 First public release.

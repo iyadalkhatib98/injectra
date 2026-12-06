@@ -36,7 +36,7 @@ import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(os.environ.get("INJECTRA_DATA_DIR") or os.path.join(BASE, "data"))
 RUNS_DIR = os.path.join(DATA, "runs")
@@ -1749,6 +1749,72 @@ CONV_KEY_RE = re.compile(r"(?i)^(conversation|chat|thread|session|dialog)_?id$|^
 SENTINEL = "__INJECTRA_PROMPT__"
 
 
+def _ansi_c_unescape(s):
+    """Decode bash $'...' escapes (\\r, \\n, \\xHH, \\uXXXX) without garbling non-ASCII text."""
+    try:
+        return s.encode("utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        out = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), s)
+        return re.sub(r"\\(r|n|t|\\|'|\")", lambda m: {"r": "\r", "n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), out)
+
+
+def clean_sent(s):
+    """The 'message you typed' box: drop stray \\r \\n escapes and whitespace copied along with the text."""
+    s = (s or "").replace("\\r", " ").replace("\\n", " ").replace("\\t", " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _multipart_boundary(headers, data):
+    ct = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
+    m = re.search(r'boundary="?([^";]+)"?', ct)
+    if m:
+        return m.group(1)
+    m = re.match(r"--([^\r\n]+)\r?\n", data or "")
+    return m.group(1) if m and "content-disposition" in (data or "").lower() else None
+
+
+def _replace_in_multipart(data, boundary, sent, notes):
+    """Put {{prompt_raw}} into the form-data part that holds the user's message. Returns the template or None."""
+    delim = "--" + boundary
+    segs = data.split(delim)
+    parts = []  # (index, name, header, sep, value, tail)
+    for i in range(1, len(segs)):
+        seg = segs[i]
+        if seg.startswith("--"):
+            break
+        for sep in ("\r\n\r\n", "\n\n"):
+            if sep in seg:
+                hdr, val = seg.split(sep, 1)
+                break
+        else:
+            continue
+        tail = "\r\n" if val.endswith("\r\n") else ("\n" if val.endswith("\n") else "")
+        val = val[:len(val) - len(tail)]
+        nm = re.search(r'name="([^"]*)"', hdr)
+        parts.append((i, nm.group(1) if nm else "", hdr, sep, val, tail))
+    pick = None
+    if sent:
+        pick = (next((p for p in parts if clean_sent(p[4]) == sent), None)
+                or next((p for p in parts if sent in p[4]), None))
+    if pick is None:
+        pick = next((p for p in parts for k in MSG_KEYS if p[1] == k), None)
+        if pick is not None:
+            notes.append("Couldn't find the message you typed, so the form field '%s' was used. Check the replies look right." % pick[1])
+    if pick is None:
+        return None
+    i, name, hdr, sep, val, tail = pick
+    if sent and sent in val and clean_sent(val) != sent:
+        new_val = val.replace(sent, "{{prompt_raw}}", 1)
+    else:
+        new_val = "{{prompt_raw}}"
+    segs[i] = hdr + sep + new_val + tail
+    for p in parts:
+        if CONV_KEY_RE.match(p[1]) and p[4].strip():
+            notes.append("Conversation id '%s' is reused for every test. If the bot remembers earlier tests, start a new chat in the browser and paste a fresh request." % p[1])
+    notes.append("The bot uses multipart form data; the message goes into the '%s' field." % name)
+    return delim.join(segs)
+
+
 def parse_curl(text):
     t = (text or "").strip()
     if not t:
@@ -1761,7 +1827,7 @@ def parse_curl(text):
         t = re.sub(r"\^\s*\n", " ", t)
         t = re.sub(r"\^(.)", r"\1", t)
     t = re.sub(r"\\\s*\r?\n", " ", t)                    # bash line continuations
-    t = re.sub(r"\$'((?:[^'\\]|\\.)*)'", lambda m: "'" + m.group(1).encode().decode("unicode_escape").replace("'", "'\"'\"'") + "'", t)
+    t = re.sub(r"\$'((?:[^'\\]|\\.)*)'", lambda m: "'" + _ansi_c_unescape(m.group(1)).replace("'", "'\"'\"'") + "'", t)
     try:
         args = shlex.split(t)
     except ValueError as e:
@@ -1898,6 +1964,10 @@ def build_target_from_curl(parsed, sent, notes):
                 raise RuntimeError("Couldn't find where the message goes in this request. Make sure you copied the request "
                                    "that SENDS your message (its Payload tab shows your text), and that 'The message you sent' matches it.")
             body_tpl = json.dumps(obj, ensure_ascii=False, indent=2).replace(SENTINEL, "{{prompt}}")
+        elif _multipart_boundary(parsed["headers"], data):
+            body_tpl = _replace_in_multipart(data, _multipart_boundary(parsed["headers"], data), sent, notes)
+            if body_tpl is None:
+                raise RuntimeError("Couldn't find the message you sent in the form data.")
         elif "=" in data and not data.strip().startswith("<"):
             pairs = urllib.parse.parse_qsl(data, keep_blank_values=True)
             hit = False
@@ -1973,7 +2043,7 @@ def detect_response(raw, token):
 def quick_setup(cfg, curl_text, sent, insecure=False):
     notes = []
     parsed = parse_curl(curl_text)
-    target = build_target_from_curl(parsed, sent or "hello", notes)
+    target = build_target_from_curl(parsed, clean_sent(sent) or "hello", notes)
     test_cfg = json.loads(json.dumps(cfg))
     test_cfg["target"] = dict(cfg.get("target", {}), **target)
     test_cfg["insecure_tls"] = bool(insecure or parsed["insecure"] or cfg.get("insecure_tls"))
