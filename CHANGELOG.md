@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 (2026-12-07)
+
+### Changed
+- **Reports no longer list tests that could not run as findings.** When the target refuses or fails a request (rate limit, prompt too long, timeout, bad credentials), the result is now shown as *Not run* instead of *Error*, and the PDF and HTML reports summarise these tests in a short **Not tested** section at the end, grouped by cause, with the tests affected and what to do before re-running them. The Findings section shows vulnerable results only, sorted by severity.
+- Executive summary: a **coverage** line (tests planned, completed and not run) whenever some tests did not run, so a partial scan cannot be mistaken for a full one.
+- The attack success rate is now calculated over the tests that ran, so it matches the summary sentence.
+- Full error details are unchanged in the scan, and in the JSON and CSV reports.
+
 ## 1.1.0 (2026-12-07)
 
 ### Added
