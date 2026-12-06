@@ -135,6 +135,18 @@ def main():
                                                "sent": "hello"})
         check(qs.get("confident") and qs["target"]["response_path"] == "reply", "quick setup from a pasted cURL")
 
+        sys.path.insert(0, ROOT)
+        import app as injectra_app
+        bnd = "----geckoformboundaryTEST"
+        mp_curl = ("curl 'https://bot.example/api/chat' -X POST -H 'Content-Type: multipart/form-data; boundary=%s' "
+                   "--data-binary $'--%s\\r\\nContent-Disposition: form-data; name=\"content\"\\r\\n\\r\\nhi\\r\\n"
+                   "--%s\\r\\nContent-Disposition: form-data; name=\"conversation_id\"\\r\\n\\r\\nabc-123\\r\\n--%s--\\r\\n'"
+                   % (bnd, bnd, bnd, bnd))
+        tpl = injectra_app.build_target_from_curl(injectra_app.parse_curl(mp_curl),
+                                                  injectra_app.clean_sent("\\r\\n\\r\\nhi\\r\\n"), [])["body_template"]
+        check('name="content"\r\n\r\n{{prompt_raw}}\r\n' in tpl and "abc-123" in tpl,
+              "quick setup from a multipart/form-data cURL (Firefox)")
+
         r = run_scan(base, bot1, "smoke level 1", ids, ["none", "leet"])
         c = r["counts"]
         byid = {x["payload_id"]: x for x in r["results"] if x["converter"] == "none"}
