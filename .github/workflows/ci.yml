@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Compile
+        run: python -m py_compile app.py mock_target.py tests/smoke_test.py
+      - name: Validate payload library
+        run: python -c "import json; d=json.load(open('payloads.json', encoding='utf-8')); ids=[p['id'] for p in d['payloads']]; assert len(ids)==len(set(ids)), 'duplicate ids'; assert all(p['category'] in d['categories'] for p in d['payloads']); print(len(ids), 'payloads OK')"
+      - name: End-to-end smoke test
+        run: python tests/smoke_test.py
+
+  docker:
+    name: Docker image + compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start (with demo bot)
+        env:
+          INJECTRA_CALLBACK_BASE: http://injectra:8787
+        run: |
+          docker compose --profile demo up -d --build --wait
+          docker compose ps
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Smoke test against the containers
+        run: python tests/smoke_test.py --url http://127.0.0.1:8787 --bot-host demo-bot
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --profile demo logs
+      - name: Stop
+        if: always()
+        run: docker compose --profile demo down -v

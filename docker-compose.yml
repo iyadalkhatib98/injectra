@@ -1,0 +1,43 @@
+# Injectra with Docker Compose
+#
+#   docker compose up -d                     # start Injectra  ->  http://localhost:8787
+#   docker compose --profile demo up -d      # also start the vulnerable demo chatbot
+#   docker compose down                      # stop (data is kept in the injectra-data volume)
+#
+# Settings can go in a .env file next to this file (see .env.example).
+
+services:
+  injectra:
+    build: .
+    image: injectra:latest
+    container_name: injectra
+    restart: unless-stopped
+    ports:
+      # Only reachable from this computer by default.
+      # To let remote agents reach callback/lure URLs, or to share the UI with your team,
+      # set INJECTRA_BIND=0.0.0.0 and set INJECTRA_TOKEN in .env.
+      - "${INJECTRA_BIND:-127.0.0.1}:${INJECTRA_PORT:-8787}:8787"
+    environment:
+      INJECTRA_TOKEN: "${INJECTRA_TOKEN:-}"
+      INJECTRA_CALLBACK_BASE: "${INJECTRA_CALLBACK_BASE:-}"
+    volumes:
+      - injectra-data:/data
+      # Optional: your team's own payloads
+      # - ./custom_payloads.json:/app/custom_payloads.json:ro
+    extra_hosts:
+      # lets the container reach services on your computer via http://host.docker.internal:<port>
+      # (built into Docker Desktop on Windows/Mac; needed on Linux)
+      - "host.docker.internal:host-gateway"
+
+  demo-bot:
+    profiles: ["demo"]
+    image: injectra:latest
+    build: .
+    container_name: injectra-demo-bot
+    command: ["python", "mock_target.py", "--host", "0.0.0.0", "--level", "${DEMO_LEVEL:-1}"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:9001/', timeout=4)"]
+    # In Injectra's Setup tab use target URL:  http://demo-bot:9001/chat
+
+volumes:
+  injectra-data:

@@ -1,0 +1,12 @@
+data/
+**/__pycache__/
+*.pyc
+.git/
+.github/
+tests/
+*.zip
+.env
+.DS_Store
+docs/
+*.md
+!README.md

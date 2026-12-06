@@ -1,0 +1,16 @@
+# Test evidence and settings (may contain target responses, API keys and tokens)
+data/
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.zip

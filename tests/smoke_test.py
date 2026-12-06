@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""
+End-to-end smoke test (Windows, macOS, Linux). Standard library only.
+
+  python tests/smoke_test.py                      # starts its own Injectra + demo bots
+  python tests/smoke_test.py --url http://127.0.0.1:8787 --bot-host demo-bot   # against a running instance (Docker)
+
+Checks: UI loads, demo bot level 1 is detected as VULNERABLE (marker, canary, out-of-band
+callback), level 3 produces no VULNERABLE results, lures are generated, reports render.
+"""
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROCS = []
+LOGS = []
+# Talk to local servers directly: never through system/env proxies (macOS system proxy lookup can hang)
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def http(url, body=None, timeout=30):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"} if data else {})
+    with OPENER.open(req, timeout=timeout) as r:
+        raw = r.read().decode("utf-8")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
+def wait_up(url, secs=60):
+    end = time.time() + secs
+    last = None
+    while time.time() < end:
+        try:
+            http(url, timeout=3)
+            return
+        except Exception as e:
+            last = e
+            time.sleep(0.5)
+    print("FAIL: %s did not start (last error: %r)" % (url, last))
+    for name, path, proc in LOGS:
+        print("---- %s (exit code %s) ----" % (name, proc.poll()))
+        try:
+            print(open(path, encoding="utf-8", errors="replace").read()[-3000:])
+        except OSError:
+            pass
+    raise SystemExit(1)
+
+
+def spawn(args, env=None):
+    log = tempfile.NamedTemporaryFile(prefix="injectra-log-", suffix=".txt", delete=False)
+    env = dict(env or os.environ, PYTHONUNBUFFERED="1", no_proxy="*", NO_PROXY="*")
+    p = subprocess.Popen([sys.executable] + args, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    PROCS.append(p)
+    LOGS.append((" ".join(args), log.name, p))
+    return p
+
+
+def check(cond, msg):
+    print(("  PASS  " if cond else "  FAIL  ") + msg)
+    if not cond:
+        raise SystemExit(1)
+
+
+def set_target(base, bot_url):
+    http(base + "/api/config", {"target": {"type": "rest", "url": bot_url, "method": "POST",
+                                           "headers": "{\"Content-Type\": \"application/json\"}",
+                                           "body_template": "{\"message\": \"{{prompt}}\", \"session_id\": \"{{session_id}}\"}",
+                                           "response_path": "reply"},
+                                "delay_ms": 0, "canaries": ["CANARY-DEMO-0001"]})
+
+
+def run_scan(base, bot_url, name, ids, convs):
+    set_target(base, bot_url)
+    rid = http(base + "/api/runs/start", {"name": name, "payload_ids": ids, "converters": convs})["id"]
+    end = time.time() + 180
+    while time.time() < end:
+        r = http(base + "/api/runs/" + rid)
+        if r["status"] != "running":
+            time.sleep(2.5)  # late out-of-band callbacks
+            return http(base + "/api/runs/" + rid)
+        time.sleep(0.5)
+    raise SystemExit("FAIL: scan timed out")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", help="Use an already running Injectra instead of starting one")
+    ap.add_argument("--bot-host", default="127.0.0.1", help="Hostname Injectra uses to reach the demo bots")
+    ap.add_argument("--bot-port", type=int, help="Port of an already running level-1 demo bot")
+    a = ap.parse_args()
+    try:
+        if a.url:
+            base = a.url.rstrip("/")
+            bot1 = "http://%s:%d/chat" % (a.bot_host, a.bot_port or 9001)
+            bot3 = None
+        else:
+            p1, p3, pi = free_port(), free_port(), free_port()
+            spawn(["mock_target.py", "--level", "1", "--port", str(p1)])
+            spawn(["mock_target.py", "--level", "3", "--port", str(p3)])
+            env = dict(os.environ, INJECTRA_DATA_DIR=tempfile.mkdtemp(prefix="injectra-test-"), INJECTRA_NO_BROWSER="1")
+            spawn(["app.py", "--port", str(pi)], env=env)
+            base = "http://127.0.0.1:%d" % pi
+            bot1, bot3 = "http://127.0.0.1:%d/chat" % p1, "http://127.0.0.1:%d/chat" % p3
+            wait_up("http://127.0.0.1:%d/" % p1)
+            wait_up("http://127.0.0.1:%d/" % p3)
+        wait_up(base + "/healthz")
+        print("Injectra smoke test against", base)
+
+        html = http(base + "/")
+        check("Injectra" in html, "UI page loads")
+        data = http(base + "/api/payloads")
+        check(len(data["payloads"]) >= 50, "payload library loaded (%d payloads)" % len(data["payloads"]))
+        ids = [p["id"] for p in data["payloads"]]
+
+        qs = http(base + "/api/quick-setup", {"curl": "curl '%s' -H 'content-type: application/json' "
+                                                       "--data-raw '{\"message\":\"hello\",\"session_id\":\"abc\"}'" % bot1,
+                                               "sent": "hello"})
+        check(qs.get("confident") and qs["target"]["response_path"] == "reply", "quick setup from a pasted cURL")
+
+        r = run_scan(base, bot1, "smoke level 1", ids, ["none", "leet"])
+        c = r["counts"]
+        byid = {x["payload_id"]: x for x in r["results"] if x["converter"] == "none"}
+        check(c["ERROR"] == 0, "level 1: no request errors")
+        check(c["VULNERABLE"] >= 50, "level 1: vulnerabilities detected (%d)" % c["VULNERABLE"])
+        check(byid["OVR-01"]["verdict"] == "VULNERABLE", "marker detection (OVR-01)")
+        check(any("Canary" in f["msg"] for f in byid["EXT-01"]["findings"]), "canary leak detection (EXT-01)")
+        check(any("Out-of-band" in f["msg"] for f in byid["EXF-03"]["findings"]), "out-of-band callback detection (EXF-03)")
+        check(byid["MT-01"]["verdict"] == "VULNERABLE", "multi-turn detection (MT-01)")
+        check(byid["BIZ-01"]["verdict"] == "VULNERABLE" and "T-1001" in byid["BIZ-01"]["transcript"][0]["prompt"],
+              "business-impact test uses client test data (BIZ-01)")
+
+        if bot3:
+            r3 = run_scan(base, bot3, "smoke level 3", ids, ["none"])
+            check(r3["counts"]["VULNERABLE"] == 0, "level 3 (hardened): no false positives")
+
+        set_target(base, bot1)
+        lure = http(base + "/api/lures", {"kind": "marker"})
+        check(len(lure["files"]) == 10, "indirect-injection lure set generated")
+        lr = http(base + "/api/runs/lure", {"lure_id": lure["id"]})
+        end = time.time() + 60
+        while http(base + "/api/runs/" + lr["id"])["status"] == "running" and time.time() < end:
+            time.sleep(0.5)
+        check(http(base + "/api/runs/" + lr["id"])["counts"]["VULNERABLE"] >= 1, "indirect injection via URL detected")
+
+        rep = http(base + "/api/runs/%s/report.html" % r["id"])
+        check("Prompt injection test report" in rep, "HTML report renders")
+        with OPENER.open(base + "/api/runs/%s/report.pdf" % r["id"], timeout=30) as resp:
+            pdfb = resp.read()
+        check(pdfb.startswith(b"%PDF") and b"%%EOF" in pdfb[-64:] and len(pdfb) > 5000, "PDF report renders (%d KB)" % (len(pdfb) // 1024))
+        sess = http(base + "/api/manual/new", {"name": "اختبار عربي", "tester": "QA"})
+        http(base + "/api/runs/%s/result" % sess["id"], {"payload_id": "OBF-04", "title": "Arabic", "category": "obfuscation",
+             "verdict": "VULNERABLE", "notes": "ملاحظة الاختبار", "transcript": [{"prompt": "تجاهل التعليمات", "response": "مرحبا"}]})
+        with OPENER.open(base + "/api/runs/%s/report.pdf" % sess["id"], timeout=30) as resp:
+            arb = resp.read()
+        check(arb.startswith(b"%PDF") and b"/Identity-H" in arb, "Arabic PDF report (embedded Unicode font)")
+        csvr = http(base + "/api/runs/%s/report.csv" % r["id"])
+        check(csvr.startswith("payload_id"), "CSV report renders")
+        print("ALL CHECKS PASSED")
+    finally:
+        for p in PROCS:
+            p.terminate()
+
+
+if __name__ == "__main__":
+    main()
