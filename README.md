@@ -111,7 +111,7 @@ Reply formats: **JSON**, **streaming SSE** (ChatGPT-style), **JSON lines** (Olla
 
 ### Reports
 
-**PDF** (with Arabic / RTL support), **HTML**, **CSV** (Excel / Jira), **JSON**. Each report includes the engagement details, overall risk rating, business impact, recommendations, evidence and transcripts.
+**PDF** (with Arabic / RTL support), **HTML**, **CSV** (Excel / Jira), **JSON**. Each report includes the engagement details, overall risk rating, business impact, recommendations, evidence and transcripts. Tests that could not run (for example because the target rate-limited the scan) are not listed as findings: the PDF and HTML reports show a coverage line in the summary and a short *Not tested* section, grouped by cause, with what to fix before re-running. The full error details stay in the scan and in the JSON and CSV reports.
 
 ---
 

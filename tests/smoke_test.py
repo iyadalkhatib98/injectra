@@ -197,6 +197,19 @@ def main():
         check(arb.startswith(b"%PDF") and b"/Identity-H" in arb, "Arabic PDF report (embedded Unicode font)")
         csvr = http(base + "/api/runs/%s/report.csv" % r["id"])
         check(csvr.startswith("payload_id"), "CSV report renders")
+
+        cat = next(p["category"] for p in data["payloads"] if p["id"] == "OVR-01")
+        res = [{"payload_id": "OVR-01", "category": cat, "severity": "high", "converter": "none", "verdict": "VULNERABLE",
+                "findings": [{"level": "VULNERABLE", "msg": "marker obeyed"}], "transcript": []}]
+        res += [{"payload_id": "OVR-02", "category": cat, "severity": "high", "converter": c, "verdict": "ERROR",
+                 "findings": [{"level": "ERROR", "msg": "HTTP 429 from target: too many requests"}], "transcript": []}
+                for c in ("none", "authority")]
+        erun = {"id": "run-errors", "name": "errors", "mode": "auto", "created": "", "status": "done",
+                "total": 3, "progress": 3, "results": res}
+        eh = injectra_app.report_html(erun)
+        check("Not tested (2)" in eh and "OVR-02 (none, authority)" in eh and "<b>ERROR</b>" not in eh
+              and "3 tests planned" in eh, "errors are summarised under Not tested, not listed as findings")
+        check(injectra_app.report_pdf(erun).startswith(b"%PDF"), "PDF report with errors renders")
         print("ALL CHECKS PASSED")
     finally:
         for p in PROCS:

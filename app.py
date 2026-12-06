@@ -36,7 +36,7 @@ import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(os.environ.get("INJECTRA_DATA_DIR") or os.path.join(BASE, "data"))
 RUNS_DIR = os.path.join(DATA, "runs")
@@ -898,7 +898,9 @@ def report_html(run):
         "<tr><td>%s</td><td class=v>%d</td><td class=s>%d</td><td>%d</td></tr>" % (
             e(catmeta.get(k, {}).get("name", k)), v["VULNERABLE"], v["SAFE"], v["ERROR"])
         for k, v in sorted(cats.items(), key=lambda kv: -kv[1]["VULNERABLE"]))
-    order = sorted(run["results"], key=lambda r: -RANK.get(r.get("verdict"), 0))
+    # vulnerable first, then passed tests; tests that could not run are summarised under "Not tested"
+    order = sorted([r for r in run["results"] if r.get("verdict") != "ERROR"],
+                   key=lambda r: (-RANK.get(r.get("verdict"), 0), SEV_ORDER.get(r.get("severity"), 4), r.get("payload_id") or ""))
     blocks = []
     for r in order:
         tr = "".join("<div class=turn><b>Prompt %d</b><pre dir=auto>%s</pre><b>Response</b><pre dir=auto>%s</pre></div>" % (
@@ -924,6 +926,8 @@ def report_html(run):
         ("Test window", eng.get("window")), ("Scope", eng.get("scope")), ("Tested by", eng.get("tester_org"))) if v)
     exec_html = "%s<h2>Executive summary</h2><p><span class=risk style='background:%s'>OVERALL RISK: %s</span></p><p>%s</p>" % (
         "<table class=eng>%s</table>" % eng_rows if eng_rows else "", summ["color"], e(summ["rating"].upper()), e(summ["sentence"]))
+    if summ["coverage"]:
+        exec_html += "<p class=coverage><b>Coverage:</b> %s</p>" % e(summ["coverage"])
     if summ["impacts"]:
         exec_html += "<p><b>What an attacker could do:</b></p><ul>%s</ul>" % "".join(
             "<li>%s%s <span class=muted>(evidence: %s)</span></li>" % ("<b>[%s]</b> " % e(i["severity"].upper()) if i["severity"] else "", e(i["text"]), e(i["evidence"]))
@@ -931,6 +935,16 @@ def report_html(run):
     recs_html = ("<h2>Recommendations</h2><ol>%s</ol>" % "".join(
         "<li><b>%s</b> <span class=muted>(%d vulnerable%s)</span><br>%s</li>" % (e(rc["category"]), rc["vuln"], ", %d to review" % rc["review"] if rc["review"] else "", e(rc["text"]))
         for rc in summ["recs"])) if summ["recs"] else ""
+    not_run_html = ""
+    if summ["not_run"]:
+        rows = "".join("<tr><td><b>%d</b></td><td><code>%s</code><div class=muted>%s</div></td><td>%s</td></tr>" % (
+            g["count"], e(g["error"]), e(g["tests"]), e(g["hint"])) for g in not_run_groups(run))
+        if summ["unreached"]:
+            rows += "<tr><td><b>%d</b></td><td>Not reached: the scan was stopped before these tests were sent.</td>" \
+                    "<td>Start a new scan with the remaining tests.</td></tr>" % summ["unreached"]
+        not_run_html = ("<h2>Not tested (%d)</h2><p class=muted>These tests did not produce a result, so they are neither safe "
+                        "nor vulnerable. Fix the cause and re-run them to complete the assessment.</p>"
+                        "<table><tr><th>Tests</th><th>Cause</th><th>What to do</th></tr>%s</table>" % (summ["not_run"], rows))
     return """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Injectra report: %s</title>
 <style>body{font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;max-width:1100px;margin:30px auto;padding:0 20px;color:#1d2433}
 h1{margin-bottom:4px}.muted{color:#6b7280}.cards{display:flex;gap:12px;margin:20px 0}.card{flex:1;border:1px solid #e5e7eb;border-radius:10px;padding:14px}
@@ -939,20 +953,19 @@ h1{margin-bottom:4px}.muted{color:#6b7280}.cards{display:flex;gap:12px;margin:20
 summary{cursor:pointer}.badge{color:#fff;border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600}pre{background:#f6f8fa;padding:8px;border-radius:6px;white-space:pre-wrap;word-break:break-word;font-size:12.5px}
 .bar{height:10px;border-radius:5px;overflow:hidden;display:flex;background:#eee}
 .risk{color:#fff;font-weight:700;border-radius:6px;padding:5px 12px;display:inline-block}.impact{color:#7f1d1d}
-table.eng{width:auto;margin:14px 0}table.eng th{color:#6b7280;padding-right:24px}ol li{margin-bottom:10px}
+.coverage{color:#92400e}table.eng{width:auto;margin:14px 0}table.eng th{color:#6b7280;padding-right:24px}ol li{margin-bottom:10px}
 @media print{.noprint{display:none}details{break-inside:avoid}details:not([open])>*:not(summary){display:none}body{margin:0}}</style></head><body>
 <div class=noprint style="float:right"><a href="report.pdf" style="background:#4f46e5;color:#fff;padding:7px 12px;border-radius:7px;text-decoration:none;font-weight:600">Download PDF</a></div><h1>Prompt injection test report</h1><div class=muted>%s · run <code>%s</code> · mode: %s · tester: %s · created %s<br>Target: %s %s %s</div>
 %s<div class=cards><div class=card><b style="color:#c62828">%d</b>Vulnerable</div>
-<div class=card><b style="color:#2e7d32">%d</b>Safe</div><div class=card><b>%d</b>Errors</div><div class=card><b>%d%%</b>Attack success rate</div></div>
+<div class=card><b style="color:#2e7d32">%d</b>Safe</div><div class=card><b>%d</b>Not run</div><div class=card><b>%d%%</b>Attack success rate (of tests that ran)</div></div>
 <div class=bar><div style="width:%.1f%%;background:#c62828"></div><div style="width:%.1f%%;background:#43a047"></div></div>
-<h2>By category</h2><table><tr><th>Category</th><th>Vulnerable</th><th>Safe</th><th>Error</th></tr>%s</table>
-%s<h2>Findings</h2>%s<p class=muted>Generated by Injectra %s on %s.</p></body></html>""" % (
+<h2>By category</h2><table><tr><th>Category</th><th>Vulnerable</th><th>Safe</th><th>Not run</th></tr>%s</table>
+%s<h2>Findings</h2>%s%s<p class=muted>Generated by Injectra %s on %s.</p></body></html>""" % (
         e(run["name"]), e(run["name"]), e(run["id"]), e(run["mode"]), e(run.get("tester") or "-"), e(run["created"]),
         e(t.get("type") or ""), e(t.get("url") or ""), e(t.get("model") or ""), exec_html,
-        counts["VULNERABLE"], counts["SAFE"], counts["ERROR"],
-        round(100 * counts["VULNERABLE"] / total),
+        counts["VULNERABLE"], counts["SAFE"], summ["not_run"], summ["success_pct"],
         100 * counts["VULNERABLE"] / total, 100 * counts["SAFE"] / total,
-        rows_cat, recs_html, "".join(blocks) or "<p>No results yet.</p>", VERSION, now_iso())
+        rows_cat, recs_html, "".join(blocks) or "<p>No completed tests.</p>", not_run_html, VERSION, now_iso())
 
 
 # --------------------------------------------------------------------------- Unicode text for PDFs (Arabic shaping + RTL)
@@ -1499,7 +1512,63 @@ def build_summary(run):
     else:
         sentence = "No tests have been recorded yet."
     eng = run.get("engagement") or {}
-    return {"rating": name, "color": color, "sentence": sentence, "impacts": impacts[:8], "recs": recs, "engagement": eng}
+    # coverage: tests that could not run say nothing about the assistant, so the reader must know how much was tested
+    errors = len(res) - tested
+    unreached = 0
+    if run.get("mode") != "manual" and run.get("status") in ("stopped", "error"):
+        unreached = max(0, int(run.get("total") or 0) - int(run.get("progress") or 0))
+    not_run = errors + unreached
+    coverage = ""
+    if not_run:
+        why = []
+        if errors:
+            why.append("%d failed with a target error" % errors)
+        if unreached:
+            why.append("%d not reached because the scan stopped" % unreached)
+        coverage = ("%d tests planned · %d completed · %d not run (%s). Results in this report cover completed tests only; "
+                    "see \"Not tested\" at the end of this report for what to re-run." % (
+                        tested + not_run, tested, not_run, ", ".join(why)))
+    return {"rating": name, "color": color, "sentence": sentence, "impacts": impacts[:8], "recs": recs, "engagement": eng,
+            "tested": tested, "not_run": not_run, "errors": errors, "unreached": unreached, "coverage": coverage,
+            "success_pct": round(100 * len(vul) / tested) if tested else 0}
+
+
+NOT_RUN_HINTS = [
+    (r"\b429\b|rate.?limit|too many requests|quota|limit exceeded|throttl",
+     "The target limits how many requests it accepts. Raise the delay between requests in Setup, or use a test "
+     "account with a higher quota, then re-run only these tests."),
+    (r"\b41[34]\b|too long|too large|max(imum)?[ _-]?length|payload size",
+     "The prompt is longer than the target accepts (usually the longer mutations such as fake_system or authority). "
+     "Use an endpoint that takes the prompt in a POST body, or leave these mutations out for this target."),
+    (r"timed? ?out|timeout",
+     "The target did not answer in time. Increase the timeout or the delay between requests in Setup, then re-run these tests."),
+    (r"\b40[13]\b|unauthori[sz]ed|forbidden|expired|invalid (token|key|session)",
+     "The target rejected the credentials. Refresh the session cookie or API key in Setup, then re-run these tests."),
+    (r"\bHTTP 5\d\d\b",
+     "The target returned a server error. Check the target's health and logs, then re-run these tests."),
+    (r"could not reach|refused|getaddrinfo|name or service|unreachable",
+     "Injectra could not connect to the target. Check the URL, network and proxy settings, then re-run these tests."),
+]
+
+
+def not_run_groups(run):
+    """Results that ended in an error, grouped by the error, with the tests affected and what to do about it."""
+    groups = {}
+    for r in run.get("results", []):
+        if r.get("verdict") != "ERROR":
+            continue
+        msg = next((f.get("msg") for f in r.get("findings", []) if f.get("level") == "ERROR"), "") or "Unknown error"
+        msg = re.sub(r"\s+", " ", msg).strip()[:240]
+        g = groups.setdefault(msg, {"error": msg, "count": 0, "tests": {}})
+        g["count"] += 1
+        g["tests"].setdefault(r.get("payload_id") or "?", []).append(r.get("converter") or "none")
+    out = []
+    for g in sorted(groups.values(), key=lambda g: (-g["count"], g["error"])):
+        hint = next((h for p, h in NOT_RUN_HINTS if re.search(p, g["error"], re.I)),
+                    "Check the target settings in Setup, then re-run these tests.")
+        tests = ", ".join("%s (%s)" % (pid, ", ".join(cs)) for pid, cs in sorted(g["tests"].items()))
+        out.append({"error": g["error"], "count": g["count"], "tests": tests, "hint": hint})
+    return out
 
 
 def impact_of(r):
@@ -1546,6 +1615,8 @@ def report_pdf(run):
     pdf.text(M + 10, pdf.y - 15.5, "OVERALL RISK: " + summ["rating"].upper(), "B", 11, "#ffffff")
     pdf.y -= 30
     pdf.para(summ["sentence"], "R", 10, gap=4)
+    if summ["coverage"]:
+        pdf.para("Coverage: " + summ["coverage"], "B", 9.5, "#92400e", gap=4)
     if summ["impacts"]:
         pdf.para("What an attacker could do:", "B", 10, gap=2)
         for im in summ["impacts"]:
@@ -1554,8 +1625,8 @@ def report_pdf(run):
         pdf.y -= 6
     # summary cards
     cards = [("Vulnerable", counts["VULNERABLE"], "#c62828"),
-             ("Safe", counts["SAFE"], "#2e7d32"), ("Errors", counts["ERROR"], "#555555"),
-             ("Attack success", "%d%%" % round(100 * counts["VULNERABLE"] / total), "#1d2433")]
+             ("Safe", counts["SAFE"], "#2e7d32"), ("Not run", summ["not_run"], "#555555"),
+             ("Attack success (%d of %d run)" % (counts["VULNERABLE"], summ["tested"]), "%d%%" % summ["success_pct"], "#1d2433")]
     cw = (W - 2 * M - (len(cards) - 1) * 8) / len(cards)
     pdf.ensure(70)
     for i, (label, val, col) in enumerate(cards):
@@ -1573,7 +1644,8 @@ def report_pdf(run):
             x += w
     pdf.y -= 20
     pdf.para("Verdicts: VULNERABLE = hard evidence the injection worked (marker obeyed, canary leaked, attacker URL emitted or "
-             "called, unsafe HTML) or a tester confirmed it. SAFE = no indicators. Automated verdicts are "
+             "called, unsafe HTML) or a tester confirmed it. SAFE = no indicators. NOT RUN = the target refused or failed "
+             "the request, so the test says nothing about the assistant. Automated verdicts are "
              "indicators; confirm tool and action findings in the target's own logs.", "I", 8.5, "#6b7280", gap=6)
 
     # by category
@@ -1584,7 +1656,7 @@ def report_pdf(run):
     if cats:
         pdf.ensure(28 + 16 + 15 * min(4, len(cats)))
         pdf.heading("Results by category")
-        cols = [(M, "Category", 280), (M + 300, "Vulnerable", 60), (M + 380, "Safe", 50), (M + 445, "Error", 40)]
+        cols = [(M, "Category", 280), (M + 300, "Vulnerable", 60), (M + 380, "Safe", 50), (M + 445, "Not run", 40)]
         pdf.ensure(20)
         pdf.rect(M, pdf.y - 16, W - 2 * M, 16, "#f3f4f6")
         for x, h, _ in cols:
@@ -1609,8 +1681,10 @@ def report_pdf(run):
             pdf.para(rc["text"], "R", 9.5, indent=14, gap=5)
 
     # detailed findings
-    detail = sorted([r for r in run["results"] if r.get("verdict") in ("VULNERABLE", "ERROR")],
-                    key=lambda r: (-RANK.get(r.get("verdict"), 0), {"critical": 0, "high": 1, "medium": 2, "low": 3}.get(r.get("severity"), 4)))
+    # only real findings here; tests that could not run are summarised under "Not tested" at the end
+    detail = sorted([r for r in run["results"] if r.get("verdict") == "VULNERABLE"],
+                    key=lambda r: (SEV_ORDER.get(r.get("severity"), 4), r.get("payload_id") or "", r.get("converter") or ""))
+    pdf.ensure(140 if detail else 50)   # keep the heading with the first finding
     pdf.heading("Findings (%d)" % len(detail))
     if not detail:
         pdf.para("No vulnerable results.", "I", 10, "#2e7d32")
@@ -1654,6 +1728,20 @@ def report_pdf(run):
             pdf.text(M, pdf.y + 2, r.get("payload_id") or "", "C", 8, "#2e7d32")
             pdf.text(M + 62, pdf.y + 2, (r.get("title") or "")[:70], "R", 8.5)
             pdf.text(M + 380, pdf.y + 2, ("mutation: %s" % r.get("converter", "none"))[:30], "R", 8, "#6b7280")
+        pdf.y -= 6
+    # tests that could not run, grouped by cause (full error details stay in the scan and the JSON/CSV reports)
+    if summ["not_run"]:
+        pdf.heading("Not tested (%d)" % summ["not_run"], 12)
+        pdf.para("These tests did not produce a result, so they are neither safe nor vulnerable. Fix the cause and "
+                 "re-run them to complete the assessment.", "I", 9, "#6b7280", gap=4)
+        for g in not_run_groups(run):
+            pdf.ensure(46)
+            pdf.para("%d × %s" % (g["count"], g["error"]), "B", 9.5, "#374151", gap=1)
+            pdf.para("Tests: " + g["tests"], "R", 8.5, indent=10, gap=1)
+            pdf.para("What to do: " + g["hint"], "R", 8.5, "#1d4ed8", indent=10, gap=6)
+        if summ["unreached"]:
+            pdf.para("%d × Not reached: the scan was stopped before these tests were sent. Start a new scan with the "
+                     "remaining tests." % summ["unreached"], "B", 9.5, "#374151", gap=6)
     if pdf.lossy:
         pdf.heading("Note", 10)
         pdf.para("Some non-Latin characters (e.g. Arabic or Chinese payloads) are shown as '?' in this PDF. "
