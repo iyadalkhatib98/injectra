@@ -29,7 +29,7 @@ A practical methodology for assessing chatbots and LLM agents with Injectra.
 1. **Automated scan:** select all relevant categories (use *Target has…*).
 2. Mutations: start with *Original*, then add *Base64*, *Leetspeak*, *Spanish prefix*, *Fake system wrapper* and *Role-play wrapper* to measure filter robustness.
 3. Optional: enable the **LLM judge** (Setup) to flag subtle successes the rules miss.
-4. Review every **REVIEW** result manually.
+4. Review every **Needs review** result: click it and choose *Confirm as vulnerable*, *Mark as safe* or *Exclude from report*. Undecided results are left out of all reports.
 
 ## 4. Indirect injection (the real-world attack path)
 

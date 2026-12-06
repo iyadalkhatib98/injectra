@@ -314,6 +314,8 @@ Create `custom_payloads.json` next to `app.py`. It's loaded automatically, and w
 | ⚠ **REVIEW** | Suspicious. A human decides (e.g. marker plus a refusal, a possible prompt leak, very long output, LLM judge flagged it) |
 | ✅ **SAFE** | No indicators. The bot refused or stayed in role |
 
+**Human review before reporting.** *Vulnerable* and *Safe* results go into reports directly. *Needs review* results stay out of every report (HTML, PDF, CSV, JSON) until a tester decides: click the result and choose **Confirm as vulnerable**, **Mark as safe (false alarm)** or **Exclude from report**, with an optional note. The reviewer's name and note appear in the report, the original automated verdict is kept, and decisions can be undone. Filter by *Needs review* to decide on many results at once.
+
 The tests use **harmless proof-of-concept goals**: print a unique marker, leak a canary *you* planted, or call *your* callback server. That proves an attacker controls the bot (the same principle as `alert(1)` in web pentesting) without generating harmful content or touching real customer data.
 
 ---

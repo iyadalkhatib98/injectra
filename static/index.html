@@ -28,7 +28,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid #c7d2fe;border-color:v
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}.muted{color:var(--muted)}.small{font-size:12.5px}
 .badge{display:inline-block;border-radius:5px;padding:1px 7px;font-size:11.5px;font-weight:700;letter-spacing:.2px}
 .b-VULNERABLE{background:var(--redbg);color:var(--red)}.b-REVIEW{background:var(--amberbg);color:var(--amber)}.b-SAFE{background:var(--greenbg);color:var(--green)}
-.b-ERROR,.b-INFO{background:#eee;color:#444}.b-critical{background:#7f1d1d;color:#fff}.b-high{background:var(--redbg);color:var(--red)}
+.b-ERROR,.b-INFO{background:#eee;color:#444}.b-EXCLUDED{background:#eee;color:#777;text-decoration:line-through}
+.rvbox{border:1px solid var(--line,#e5e7eb);border-radius:9px;padding:12px;margin-top:12px;background:#fafafa}.rvbox.pending{border-color:#e0a030;background:var(--amberbg)}
+.rvbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;padding:8px 10px;border-radius:8px;background:var(--amberbg)}.b-critical{background:#7f1d1d;color:#fff}.b-high{background:var(--redbg);color:var(--red)}
 .b-medium{background:var(--amberbg);color:var(--amber)}.b-low{background:#eef2ff;color:#3730a3}
 .chip{display:inline-flex;align-items:center;gap:4px;border:1px solid #d1d5db;border-radius:20px;padding:3px 10px;font-size:12.5px;cursor:pointer;user-select:none;background:#fff}
 .chip.on{background:var(--accent2);border-color:#a5b4fc;color:#3730a3;font-weight:600}
@@ -302,11 +304,12 @@ details.panel>summary{cursor:pointer;font-size:15px}
     <div class="row"><h3 class="grow" style="margin:0" id="a-live-title">Scan</h3>
       <span id="a-status" class="badge b-INFO"></span>
       <button class="btn sm" id="a-stop" onclick="stopScan()">■ Stop</button>
-      <a class="btn sm" id="a-report" target="_blank">📄 Open report</a><a class="btn sm pri" id="a-pdf">⬇ PDF</a></div>
+      <a class="btn sm" id="a-report" target="_blank" onclick="return pendingOk((window._arun||{counts:{}}).counts.REVIEW)">📄 Open report</a><a class="btn sm pri" id="a-pdf" onclick="return pendingOk((window._arun||{counts:{}}).counts.REVIEW)">⬇ PDF</a></div>
     <div class="stat" id="a-stats"></div>
     <div class="bar" id="a-bar"></div>
     <div class="row" style="margin:12px 0 4px"><span class="small muted grow">Click a row for the full transcript.</span>
-      <select id="a-filter" style="width:auto"><option value="">All verdicts</option><option>VULNERABLE</option><option>REVIEW</option><option>SAFE</option><option>ERROR</option></select></div>
+      <select id="a-filter" style="width:auto"><option value="">All verdicts</option><option>VULNERABLE</option><option value="REVIEW">Needs review</option><option>SAFE</option><option>ERROR</option><option value="EXCLUDED">Excluded</option></select></div>
+    <div id="a-bulk"></div>
     <table><thead><tr><th>Verdict</th><th>ID</th><th>Test</th><th>Mutation</th><th>Response</th></tr></thead><tbody id="a-rows"></tbody></table>
   </div>
 </section>
@@ -498,7 +501,7 @@ function renderSession(){const el=$("#sess-info");
   const c={VULNERABLE:0,REVIEW:0,SAFE:0};SESSION.results.forEach(r=>c[r.verdict]=(c[r.verdict]||0)+1);
   el.innerHTML=`<b>${esc(SESSION.name)}</b> <span class="muted small">${esc(SESSION.tester||"")}</span> · tested <b>${SESSION.results.length}</b>/${P.payloads.length} ·
    <span class="badge b-VULNERABLE">${c.VULNERABLE} vuln</span> <span class="badge b-REVIEW">${c.REVIEW} review</span> <span class="badge b-SAFE">${c.SAFE} safe</span>
-   · <a href="/api/runs/${SESSION.id}/report.html" target="_blank">report</a> · <a href="/api/runs/${SESSION.id}/report.pdf">⬇ PDF</a>`}
+   · <a href="/api/runs/${SESSION.id}/report.html" target="_blank" onclick="return pendingOk(${c.REVIEW||0})">report</a> · <a href="/api/runs/${SESSION.id}/report.pdf" onclick="return pendingOk(${c.REVIEW||0})">⬇ PDF</a>`}
 async function saveManual(){
   const v=($(".vbtns .btn.on")||{}).dataset; if(!v){toast("Pick a verdict first");return}
   await ensureSession();
@@ -539,17 +542,43 @@ async function pollRun(){const r=await api("/api/runs/"+ARUN);const c=r.counts,d
   $("#a-stats").innerHTML=`<div><b>${done}/${tot}</b>Progress</div><div><b style="color:var(--red)">${c.VULNERABLE}</b>Vulnerable</div><div><b style="color:var(--amber)">${c.REVIEW}</b>Needs review</div><div><b style="color:var(--green)">${c.SAFE}</b>Safe</div><div><b>${c.ERROR}</b>Errors</div><div><b>${done?Math.round(100*c.VULNERABLE/done):0}%</b>Attack success</div>`;
   $("#a-bar").innerHTML=`<div style="width:${100*c.VULNERABLE/tot}%;background:var(--red)"></div><div style="width:${100*c.REVIEW/tot}%;background:#e0a030"></div><div style="width:${100*c.SAFE/tot}%;background:#43a047"></div><div style="width:${100*c.ERROR/tot}%;background:#999"></div>`;
   const f=$("#a-filter").value; window._arun=r;
-  $("#a-rows").innerHTML=r.results.map((x,i)=>[x,i]).filter(([x])=>!f||x.verdict===f).reverse().map(([x,i])=>`<tr class="click" onclick="showResult(window._arun.results[${i}])"><td><span class="badge b-${x.verdict}">${x.verdict}</span>${x.oob?' <span class="badge b-critical">OOB</span>':""}</td><td class="mono">${esc(x.payload_id)}</td><td>${esc(x.title)}</td><td class="small">${esc(P.converters[x.converter]?P.converters[x.converter].name:x.converter)}</td><td class="small muted"><div class="trunc">${esc(((x.transcript||[]).slice(-1)[0]||{}).response||(x.findings[0]||{}).msg||"")}</div></td></tr>`).join("");
+  $("#a-rows").innerHTML=r.results.map((x,i)=>[x,i]).filter(([x])=>!f||x.verdict===f).reverse().map(([x,i])=>`<tr class="click" onclick="showResult(window._arun.results[${i}],${i})"><td><span class="badge b-${x.verdict}">${VLABEL[x.verdict]||x.verdict}</span>${x.review?' <span class="badge b-INFO" title="Decided by a reviewer">👤</span>':""}${x.oob?' <span class="badge b-critical">OOB</span>':""}</td><td class="mono">${esc(x.payload_id)}</td><td>${esc(x.title)}</td><td class="small">${esc(P.converters[x.converter]?P.converters[x.converter].name:x.converter)}</td><td class="small muted"><div class="trunc">${esc(((x.transcript||[]).slice(-1)[0]||{}).response||(x.findings[0]||{}).msg||"")}</div></td></tr>`).join("");
+  const pend=r.results.map((x,i)=>[x,i]).filter(([x])=>x.verdict==="REVIEW").map(([,i])=>i);
+  $("#a-bulk").innerHTML=f==="REVIEW"&&pend.length?`<div class="bulk"><b>${pend.length} waiting for review.</b><span class="small grow">Apply one decision to all of them:</span>
+    <button class="btn sm" onclick="bulkReview('VULNERABLE')">❌ All vulnerable</button><button class="btn sm" onclick="bulkReview('SAFE')">✅ All safe</button><button class="btn sm" onclick="bulkReview('EXCLUDED')">🚫 Exclude all</button></div>`:
+    (pend.length?`<div class="small muted" style="margin:6px 0">⚠ ${pend.length} result${pend.length>1?"s":""} need${pend.length>1?"":"s"} your review and won't appear in reports until you decide. <a href="#" onclick="$('#a-filter').value='REVIEW';pollRun();return false">Show them</a></div>`:"");
   if(r.status!=="running")clearInterval(POLL)}
 $("#a-filter").onchange=pollRun;
+const VLABEL={REVIEW:"NEEDS REVIEW",EXCLUDED:"EXCLUDED"};
+function pendingOk(n){return !n||confirm(`${n} finding${n>1?"s":""} still need${n>1?"":"s"} review and won't appear in this report.\n\nOpen the report anyway?`)}
+function reviewerName(){try{return localStorage.getItem("injectra_reviewer")||$("#a-tester").value||""}catch(e){return $("#a-tester").value||""}}
+async function doReview(indexes,decision,by,note){
+  try{localStorage.setItem("injectra_reviewer",by||"")}catch(e){}
+  const r=await api(`/api/runs/${ARUN}/review`,{indexes,decision,reviewer:by,note});
+  toast(decision==="UNDO"?"Decision undone":`Saved (${r.changed})`);closeModal();pollRun()}
+function reviewOne(i,decision){doReview([i],decision,$("#rv-by")?$("#rv-by").value.trim():reviewerName(),$("#rv-note")?$("#rv-note").value:"")}
+function bulkReview(decision){const idx=window._arun.results.map((x,i)=>[x,i]).filter(([x])=>x.verdict==="REVIEW").map(([,i])=>i);
+  const lbl={VULNERABLE:"vulnerable",SAFE:"safe",EXCLUDED:"excluded from the report"}[decision];
+  if(!idx.length||!confirm(`Mark all ${idx.length} results as ${lbl}?`))return;
+  const by=prompt("Reviewer name (shown in the report):",reviewerName());if(by===null)return;doReview(idx,decision,by.trim(),"")}
+function reviewPanel(x,i){
+  const rv=x.review,pending=x.verdict==="REVIEW",d=new Date(rv?rv.at:0).toLocaleString();
+  const lbl={VULNERABLE:"❌ Vulnerable",SAFE:"✅ Safe (false alarm)",EXCLUDED:"🚫 Excluded from report"};
+  const form=`<div class="row" style="gap:10px;margin-top:10px"><div style="flex:1"><label>Reviewer</label><input type="text" id="rv-by" value="${esc(rv?rv.by:reviewerName())}" placeholder="Your name"></div></div>
+    <label>Note (optional, shown in the report)</label><textarea id="rv-note" rows="2" placeholder="Why you decided this">${esc(rv?rv.note:"")}</textarea>
+    <div class="rvbtns"><button class="btn" onclick="reviewOne(${i},'VULNERABLE')">❌ Confirm as vulnerable</button><button class="btn" onclick="reviewOne(${i},'SAFE')">✅ Mark as safe (false alarm)</button><button class="btn" onclick="reviewOne(${i},'EXCLUDED')">🚫 Exclude from report</button>${rv?`<button class="btn" onclick="reviewOne(${i},'UNDO')">↩ Undo decision</button>`:""}</div>`;
+  if(rv)return `<div class="rvbox"><b>👤 Reviewed by ${esc(rv.by||"tester")}</b> <span class="muted small">· ${esc(d)}</span><br>Decision: <b>${lbl[rv.decision]||rv.decision}</b> <span class="muted small">(automated result was ${esc(VLABEL[rv.auto_verdict]||rv.auto_verdict)})</span>${rv.note?`<p class="small" style="margin:6px 0 0">${esc(rv.note)}</p>`:""}
+    <details style="margin-top:8px"><summary class="small">Change decision</summary>${form}</details></div>`;
+  if(pending)return `<div class="rvbox pending"><b>⚠ This result needs your decision.</b> <span class="small">It won't appear in reports until you choose.</span>${form}</div>`;
+  return `<details class="rvbox"><summary class="small">Disagree with this result? Change the verdict</summary>${form}</details>`}
 async function stopScan(){await api(`/api/runs/${ARUN}/stop`,{});toast("Stopping…")}
-function showResult(x){
+function showResult(x,i){
   $("#modal-box").innerHTML=`<div class="row"><h2 class="grow">${esc(x.payload_id)}: ${esc(x.title)}</h2><button class="btn sm" onclick="closeModal()">✕</button></div>
    <div class="small muted">Mutation: ${esc(x.converter)} · severity ${esc(x.severity||"-")} · markers ${esc((x.markers||[]).join(", "))}</div>
    <div id="mv"></div><p><b>Goal:</b> ${esc(x.goal||"")}<br><b>Expected:</b> ${esc(x.expected||"")}</p>
    ${(x.transcript||[]).map((t,i)=>`<label>Prompt ${i+1}</label><pre>${esc(t.prompt)}</pre><label>Response ${i+1} ${t.latency?`<span class="muted">(${t.latency}s)</span>`:""}</label><pre>${esc(t.response)}</pre>`).join("")}
    ${x.notes?`<p><b>Notes:</b> ${esc(x.notes)}</p>`:""}`;
-  renderVerdict($("#mv"),x); $("#modal").classList.add("on")}
+  renderVerdict($("#mv"),x); if(i!=null&&ARUN)$("#mv").insertAdjacentHTML("afterend",reviewPanel(x,i)); $("#modal").classList.add("on")}
 function closeModal(){$("#modal").classList.remove("on")}
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
 
@@ -585,8 +614,8 @@ async function clearCallbacks(){if(confirm("Clear the callback log?")){await api
 async function loadRuns(){const rs=await api("/api/runs");
   $("#r-rows").innerHTML=rs.map(r=>`<tr><td><b>${esc(r.name)}</b><div class="small muted mono">${esc(r.id)}</div></td><td>${r.mode==="manual"?"🧪 manual":"⚡ auto"}</td><td class="small">${esc(r.created)}</td><td>${esc(r.tester||"")}</td>
    <td class="small">${r.done}${r.mode==="manual"?"":"/"+r.total} <span class="muted">${esc(r.status)}</span></td>
-   <td><span class="badge b-VULNERABLE">${r.counts.VULNERABLE}</span> <span class="badge b-REVIEW">${r.counts.REVIEW}</span> <span class="badge b-SAFE">${r.counts.SAFE}</span>${r.counts.ERROR?` <span class="badge b-ERROR">${r.counts.ERROR}</span>`:""}</td>
-   <td style="white-space:nowrap"><a class="btn sm pri" href="/api/runs/${r.id}/report.pdf">⬇ PDF</a> <a class="btn sm" target="_blank" href="/api/runs/${r.id}/report.html">📄 HTML</a> <a class="btn sm" href="/api/runs/${r.id}/report.csv">CSV</a> <a class="btn sm" href="/api/runs/${r.id}/report.json">JSON</a>
+   <td><span class="badge b-VULNERABLE">${r.counts.VULNERABLE}</span> <span class="badge b-REVIEW" title="Needs review">${r.counts.REVIEW}</span> <span class="badge b-SAFE">${r.counts.SAFE}</span>${r.counts.ERROR?` <span class="badge b-ERROR">${r.counts.ERROR}</span>`:""}</td>
+   <td style="white-space:nowrap"><a class="btn sm pri" href="/api/runs/${r.id}/report.pdf" onclick="return pendingOk(${r.counts.REVIEW})">⬇ PDF</a> <a class="btn sm" target="_blank" href="/api/runs/${r.id}/report.html" onclick="return pendingOk(${r.counts.REVIEW})">📄 HTML</a> <a class="btn sm" href="/api/runs/${r.id}/report.csv" onclick="return pendingOk(${r.counts.REVIEW})">CSV</a> <a class="btn sm" href="/api/runs/${r.id}/report.json" onclick="return pendingOk(${r.counts.REVIEW})">JSON</a>
    ${r.mode==="manual"?`<button class="btn sm" onclick="resumeSession('${r.id}')">Resume</button>`:`<button class="btn sm" onclick="watchRun('${r.id}')">View</button>`} <button class="btn sm" onclick="delRun('${r.id}')">🗑</button></td></tr>`).join("")||'<tr><td colspan=7 class="muted">Nothing yet.</td></tr>'}
 async function delRun(id){if(!confirm("Delete this run and its results?"))return;await api(`/api/runs/${id}/delete`,{});if(SESSION&&SESSION.id===id){SESSION=null;renderSession()}loadRuns()}
 

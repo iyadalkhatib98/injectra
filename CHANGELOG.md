@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 (2026-12-07)
+
+### Added
+- **Human review before reporting.** Results marked *Needs review* are left out of all reports (HTML, PDF, CSV, JSON) until a tester decides. Vulnerable and Safe results go into reports directly.
+- Review panel on each result: **Confirm as vulnerable**, **Mark as safe (false alarm)** or **Exclude from report**, with reviewer name and an optional note shown in the report. Decisions can be changed or undone; the automated verdict is kept.
+- Bulk decisions from the *Needs review* filter, and a warning before opening a report while results are still waiting for review.
+- CSV report: `reviewed_by` and `review_note` columns.
+
 ## 1.0.1 (2026-12-06)
 
 ### Fixed
