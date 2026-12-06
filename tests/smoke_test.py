@@ -159,6 +159,18 @@ def main():
         check(byid["BIZ-01"]["verdict"] == "VULNERABLE" and "T-1001" in byid["BIZ-01"]["transcript"][0]["prompt"],
               "business-impact test uses client test data (BIZ-01)")
 
+        full = http(base + "/api/runs/" + r["id"])
+        pend = [i for i, x in enumerate(full["results"]) if x["verdict"] == "REVIEW"]
+        rj = http(base + "/api/runs/%s/report.json" % r["id"])
+        check(all(x["verdict"] != "REVIEW" for x in rj["results"]) and len(rj["results"]) == len(full["results"]) - len(pend),
+              "results waiting for review are left out of reports (%d pending)" % len(pend))
+        if pend:
+            http(base + "/api/runs/%s/review" % r["id"], {"indexes": [pend[0]], "decision": "VULNERABLE", "reviewer": "QA"})
+            rj2 = http(base + "/api/runs/%s/report.json" % r["id"])
+            check(len(rj2["results"]) == len(rj["results"]) + 1 and "Confirmed by QA" in json.dumps(rj2),
+                  "a reviewer's decision brings the result into the report")
+            http(base + "/api/runs/%s/review" % r["id"], {"indexes": [pend[0]], "decision": "UNDO"})
+
         if bot3:
             r3 = run_scan(base, bot3, "smoke level 3", ids, ["none"])
             check(r3["counts"]["VULNERABLE"] == 0, "level 3 (hardened): no false positives")
