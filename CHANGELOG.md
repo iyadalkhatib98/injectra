@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 (2026-12-09)
+
+### Changed
+- Simple test: a chatbot chosen in step 2 is now used for every question, even when the Excel file has an *Ask Diriyah* / *Chatbot* column. *Automatic* still follows the file.
+
 ## 1.3.0 (2026-12-08)
 
 ### Added

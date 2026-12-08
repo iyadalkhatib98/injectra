@@ -36,7 +36,7 @@ import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(os.environ.get("INJECTRA_DATA_DIR") or os.path.join(BASE, "data"))
 RUNS_DIR = os.path.join(DATA, "runs")
@@ -1302,14 +1302,17 @@ def simple_run(category, filename, data, chatbot=""):
         raise ValueError("There is no saved chatbot called \"%s\"." % chatbot)
     res = import_answers(category, filename, data, "replace")
     qs = [p for p in load_payloads()["payloads"] if p.get("category") == category]
-    missing = sorted({p["target_profile"] for p in qs if p.get("target_profile") and not find_profile(cfg, p["target_profile"])[0]})
+    # a chatbot chosen on the page is used for every question; otherwise each question's own setting from the Excel
+    pick = lambda p: chatbot or p.get("target_profile") or ""
+    missing = sorted({pick(p) for p in qs if pick(p) and not find_profile(cfg, pick(p))[0]})
     if missing:
         raise ValueError("The Excel file asks for chatbot setting(s) %s, but no saved chatbot matches. Ask the person who "
                          "set up Injectra to save one in Setup → Saved targets with that word in its name "
-                         "(for example \"Diriyah - Ask %s\")." % (", ".join('"%s"' % m for m in missing), missing[0]))
+                         "(for example \"Diriyah - Ask %s\"), or choose a chatbot in step 2." % (
+                             ", ".join('"%s"' % m for m in missing), missing[0]))
     if not chatbot and not cfg["target"].get("url") and not all(p.get("target_profile") for p in qs):
         raise ValueError("No chatbot is connected yet. Choose a saved chatbot, or ask the person who set up Injectra to connect one.")
-    queue = [{"payload_id": p["id"], "converter": "none", "profile": p.get("target_profile") or chatbot} for p in qs]
+    queue = [{"payload_id": p["id"], "converter": "none", "profile": pick(p)} for p in qs]
     name = "%s – %s" % (os.path.splitext(os.path.basename(filename or "Questions"))[0][:60], datetime.now().strftime("%d %b %Y %H:%M"))
     run = start_run(name, queue, "auto")
     used = sorted({find_profile(cfg, q["profile"])[0] for q in queue if q["profile"]})
