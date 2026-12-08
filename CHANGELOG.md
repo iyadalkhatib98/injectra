@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 (2026-12-08)
+
+### Added
+- **Simple test page** (first tab, opens by default once a chatbot is set up): choose the Excel file, click **Start the test**, then download the PDF. Big counters show correct answers, wrong answers and answers a person needs to check; **Check answers** opens the review list with *Correct answer* / *Wrong answer* buttons.
+- **One Excel file for several chatbot settings:** an *Ask Diriyah* (or *Chatbot*) column sends each question to the matching saved target, e.g. `OFF` → "Diriyah - Ask OFF", `ON` → "Diriyah - Ask ON". The test does not start if a setting has no saved target, and says which one to add.
+
+### Fixed
+- Streaming (SSE) replies no longer include text from start/end/metadata events (for example a mode name such as "general" before and after the answer).
+
 ## 1.2.1 (2026-12-08)
 
 ### Changed

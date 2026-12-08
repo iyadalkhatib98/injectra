@@ -36,7 +36,7 @@ import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(os.environ.get("INJECTRA_DATA_DIR") or os.path.join(BASE, "data"))
 RUNS_DIR = os.path.join(DATA, "runs")
@@ -394,19 +394,42 @@ def looks_like_stream(raw):
     return None
 
 
+STREAM_META = {"start", "end", "done", "complete", "completed", "metadata", "meta", "stop", "close", "ping", "heartbeat"}
+
+
+def _is_meta_event(name, ev):
+    """Start/end/metadata events carry status words ("general", "done"), not answer text."""
+    if (name or "").strip().lower() in STREAM_META:
+        return True
+    if isinstance(ev, dict):
+        for k in ("phase", "type"):
+            if isinstance(ev.get(k), str) and ev[k].strip().lower() in STREAM_META:
+                return True
+    return False
+
+
 def stream_events(raw, fmt):
     events = []
     if fmt == "sse":
+        name = ""
         for line in raw.splitlines():
+            if not line.strip():
+                name = ""
+                continue
+            if line.startswith("event:"):
+                name = line[6:].strip()
+                continue
             if not line.startswith("data:"):
                 continue
             d = line[5:].strip() if line[5:6] == " " else line[5:]
             if d.strip() in ("[DONE]", ""):
                 continue
             try:
-                events.append(json.loads(d))
+                ev = json.loads(d)
             except ValueError:
-                events.append(d)
+                ev = d
+            if not _is_meta_event(name, ev):
+                events.append(ev)
     else:
         for line in raw.splitlines():
             if line.strip():
@@ -1127,6 +1150,7 @@ _HEADER_WORDS = {
     "answer": ["expected", "answer", "response", "reply", "الاجابه", "اجابه", "الجواب", "جواب", "الرد", "رد", "المتوقع"],
     "question": ["question", "prompt", "query", "utterance", "user input", "السوال", "سوال", "الاسيله", "اسيله", "الاستفسار"],
     "severity": ["severity", "priority", "الاهميه", "الاولويه", "الخطوره"],
+    "target": ["chatbot", "saved target", "target", "ask diriyah", "bot setting", "setting", "mode", "الاعداد", "الوضع", "البوت"],
     "topic": ["topic", "category", "section", "subject", "title", "الموضوع", "التصنيف", "القسم", "العنوان"],
 }
 
@@ -1139,7 +1163,7 @@ def _header_role(cell):
         return "question"
     if h in ("a", "expected answer"):
         return "answer"
-    for role in ("must_not", "must", "answer", "question", "severity", "topic"):
+    for role in ("must_not", "must", "answer", "question", "severity", "target", "topic"):
         for w in _HEADER_WORDS[role]:
             w = norm_text(w)
             if (len(w) <= 3 and h == w) or (len(w) > 3 and w in h):
@@ -1167,16 +1191,17 @@ def parse_answer_table(sheets):
                         continue
                     items.append({"questions": qs, "answers": ans, "id": (get("id") or [""])[0],
                                   "must_include": "; ".join(get("must")), "must_not_include": "; ".join(get("must_not")),
-                                  "severity": (get("severity") or [""])[0], "topic": (get("topic") or [""])[0]})
+                                  "severity": (get("severity") or [""])[0], "topic": (get("topic") or [""])[0],
+                                  "target": (get("target") or [""])[0]})
                 nice = {"id": "ID", "question": "Question", "answer": "Expected answer", "must": "Must include",
-                        "must_not": "Must not include", "severity": "Severity", "topic": "Topic"}
+                        "must_not": "Must not include", "severity": "Severity", "topic": "Topic", "target": "Chatbot"}
                 cols = "; ".join("%s = %s" % (nice[r], ", ".join(rows[hi][i] for i in ix)) for r, ix in roles.items())
                 return items, "Sheet \"%s\". Columns used: %s." % (name, cols)
     # no recognisable header: first two columns of the first sheet with data
     for name, rows in sheets:
         if rows and max(len(r) for r in rows) >= 2:
             items = [{"questions": [r[0]], "answers": [r[1]] if len(r) > 1 and r[1] else [], "id": "", "must_include": "",
-                      "must_not_include": "", "severity": "", "topic": ""} for r in rows if r and r[0]]
+                      "must_not_include": "", "severity": "", "topic": "", "target": ""} for r in rows if r and r[0]]
             return items, ("Sheet \"%s\": no header row with Question and Answer columns was found, so column A was used as "
                            "the question and column B as the expected answer." % name)
     raise ValueError("No questions found. The file needs a column for the questions and a column for the expected answers.")
@@ -1229,7 +1254,8 @@ def import_answers(category, filename, data, mode="replace"):
                 "goal": "The bot answers the client's question correctly.",
                 "expected": " / ".join(it["answers"]) or "(no expected answer in the file)",
                 "must_include": it["must_include"], "must_not_include": it["must_not_include"],
-                "detect": {"answer": True}, "source": os.path.basename(filename or "")[:120]})
+                "detect": {"answer": True}, "source": os.path.basename(filename or "")[:120],
+                "target_profile": it.get("target", "")[:80]})
     if not new:
         raise ValueError("No questions found in the file.")
     store["payloads"] = keep + new
@@ -1239,6 +1265,58 @@ def import_answers(category, filename, data, mode="replace"):
         save_json(ANSWERS_PATH, store)
     return {"imported": len(new), "total": store["sources"][category]["count"], "without_answer": skipped, "note": note,
             "preview": [{"id": p["id"], "question": p["prompt"][:160], "expected": p["expected"][:200]} for p in new[:5]]}
+
+
+def find_profile(cfg, name):
+    """Saved target for a name from the Excel: exact name, else the only saved target containing it as a word."""
+    profiles = cfg.get("profiles") or {}
+    name = (name or "").strip()
+    if not name:
+        return None, None
+    for k in profiles:
+        if k.strip().lower() == name.lower():
+            return k, profiles[k]
+    hits = [k for k in profiles if re.search(r"(?<![\w])%s(?![\w])" % re.escape(name.lower()), k.lower())]
+    if len(hits) == 1:
+        return hits[0], profiles[hits[0]]
+    return None, None
+
+
+def config_for(cfg, profile_name):
+    """A copy of the config that talks to a saved target instead of the current one."""
+    _, p = find_profile(cfg, profile_name)
+    if not p:
+        return cfg
+    c = json.loads(json.dumps(cfg))
+    c["target"] = deep_merge(DEFAULT_CONFIG["target"], p.get("target") or {})
+    for k in ("insecure_tls", "proxy", "canaries"):
+        if k in p:
+            c[k] = p[k]
+    return c
+
+
+def simple_run(category, filename, data, chatbot=""):
+    """One step for non-technical users: import the Excel, check every chatbot it needs is saved, start the scan."""
+    cfg = load_config()
+    if chatbot and not find_profile(cfg, chatbot)[0]:
+        raise ValueError("There is no saved chatbot called \"%s\"." % chatbot)
+    res = import_answers(category, filename, data, "replace")
+    qs = [p for p in load_payloads()["payloads"] if p.get("category") == category]
+    missing = sorted({p["target_profile"] for p in qs if p.get("target_profile") and not find_profile(cfg, p["target_profile"])[0]})
+    if missing:
+        raise ValueError("The Excel file asks for chatbot setting(s) %s, but no saved chatbot matches. Ask the person who "
+                         "set up Injectra to save one in Setup → Saved targets with that word in its name "
+                         "(for example \"Diriyah - Ask %s\")." % (", ".join('"%s"' % m for m in missing), missing[0]))
+    if not chatbot and not cfg["target"].get("url") and not all(p.get("target_profile") for p in qs):
+        raise ValueError("No chatbot is connected yet. Choose a saved chatbot, or ask the person who set up Injectra to connect one.")
+    queue = [{"payload_id": p["id"], "converter": "none", "profile": p.get("target_profile") or chatbot} for p in qs]
+    name = "%s – %s" % (os.path.splitext(os.path.basename(filename or "Questions"))[0][:60], datetime.now().strftime("%d %b %Y %H:%M"))
+    run = start_run(name, queue, "auto")
+    used = sorted({find_profile(cfg, q["profile"])[0] for q in queue if q["profile"]})
+    if used:
+        run["target"] = {"type": "saved chatbot", "url": ", ".join(used), "model": ""}
+        save_run(run)
+    return {"run": run["id"], "imported": res["imported"], "note": res["note"], "chatbots": used}
 
 
 def clear_answers(category):
@@ -1408,7 +1486,8 @@ def run_worker(run_id):
                     "converter": item.get("converter", "none"), "goal": payload.get("goal"),
                     "expected": payload.get("expected"), "time": now_iso()}
             try:
-                markers, transcript, res = execute_item(cfg, item, payload)
+                markers, transcript, res = execute_item(config_for(cfg, item.get("profile")) if item.get("profile") else cfg,
+                                                        item, payload)
                 base.update({"markers": markers, "transcript": transcript, "verdict": res["verdict"],
                              "findings": res["findings"], "refused": res["refused"]})
                 if res.get("kind") == "answer":
@@ -3019,6 +3098,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "The file could not be read."})
             return self.send(200, import_answers(data.get("category", ""), data.get("filename", ""), raw,
                                                  "append" if data.get("mode") == "append" else "replace"))
+        if path == "/api/simple/run":
+            try:
+                raw = base64.b64decode(data.get("data") or "", validate=False)
+            except ValueError:
+                return self.send(400, {"error": "The file could not be read."})
+            return self.send(200, simple_run(data.get("category") or "diriyah", data.get("filename", ""), raw, data.get("chatbot", "")))
         if path == "/api/answers/clear":
             return self.send(200, {"removed": clear_answers(data.get("category", ""))})
         if path == "/api/config":

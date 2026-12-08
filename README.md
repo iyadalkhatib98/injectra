@@ -111,6 +111,8 @@ Reply formats: **JSON**, **streaming SSE** (ChatGPT-style), **JSON lines** (Olla
 
 ### Client questions with expected answers (Diriyah)
 
+**Simple test page (for non-technical testers):** the person who sets up Injectra connects the chatbot once and saves it in *Setup → Saved targets*. After that, testers only use the **▶ Simple test** tab: choose the Excel file → **Start the test** → **Download the report (PDF)**. If the file has an **Ask Diriyah** (or **Chatbot**) column, each question goes to the saved target whose name contains that value (`ON` → "Diriyah - Ask ON", `OFF` → "Diriyah - Ask OFF"), so one file covers both settings.
+
 Besides attacks, Injectra can check that the bot gives the **answers the client approved**. Import the client's questions and expected answers from **Excel (.xlsx) or CSV** in the *Automated scan* tab (**📥 Client questions & expected answers**). Each question is sent to the bot as written and the reply is compared with the expected answer, with no AI involved:
 
 - **Normalisation** for Arabic and English: diacritics, letter forms (أ/إ/آ, ى, ة), Arabic-Indic digits, case and punctuation

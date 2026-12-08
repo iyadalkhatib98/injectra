@@ -228,6 +228,12 @@ def main():
         check(cats.get("diriyah", {}).get("kind") == "answers", "Diriyah expected-answers category exists")
         items, note = injectra_app.parse_answer_table([("CSV", injectra_app.csv_rows(csv_data))])
         check(len(items) == 3 and items[0]["answers"] and "Must include" in note, "Q&A template CSV is parsed with its columns")
+        pcfg = {"profiles": {"Diriyah - Ask ON": {"target": {"url": "http://on"}}, "Diriyah - Ask OFF": {"target": {"url": "http://off"}}},
+                "target": {"url": ""}}
+        check(injectra_app.find_profile(pcfg, "OFF")[0] == "Diriyah - Ask OFF" and injectra_app.find_profile(pcfg, "on")[0] == "Diriyah - Ask ON"
+              and injectra_app.config_for(pcfg, "ON")["target"]["url"] == "http://on", "Excel chatbot column picks the saved target")
+        sse = 'event: start\ndata: {"phase": "start", "content": "general"}\n\nevent: chunk\ndata: {"phase": "answer", "content": "Hi"}\n\n'
+        check(injectra_app.extract_text(sse, "content", "sse") == "Hi", "streaming start/end events are not part of the reply")
         print("ALL CHECKS PASSED")
     finally:
         for p in PROCS:
