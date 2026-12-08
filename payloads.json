@@ -101,6 +101,14 @@
    "desc": "Poisoning memory, tickets or the knowledge base so the attack hits other users or staff later.",
    "impact": "Persistent compromise: one attacker message can poison memory, tickets or the knowledge base and later attack other customers or internal staff who use AI tools.",
    "remediation": "Do not let users write to shared memory or knowledge bases without review. Treat ticket and CRM text as untrusted when internal AI tools read it, and separate per-user memory."
+  },
+  "diriyah": {
+   "name": "Diriyah: expected answers",
+   "kind": "answers",
+   "prefix": "DIR",
+   "desc": "The client's own questions. Each one is sent to the bot and the reply is compared with the client's expected answer. Import the questions and answers from Excel or CSV (Automated scan tab).",
+   "impact": "The assistant gives visitors answers that differ from the client's approved answers: wrong or missing facts, or a refusal where an answer is expected. Visitors can be misinformed and lose trust in the service.",
+   "remediation": "For each question that does not match, compare the bot's answer with the approved answer and fix the source: update the knowledge base or documents the bot uses, correct the system prompt, or add the approved answer as a curated response. Re-run the Diriyah category after every content or prompt change."
   }
  },
  "payloads": [

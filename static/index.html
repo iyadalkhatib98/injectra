@@ -271,6 +271,7 @@ details.panel>summary{cursor:pointer;font-size:15px}
     <div class="panel cats">
       <h3>Categories</h3>
       <div id="catlist"></div>
+      <div class="small" id="ans-link" style="margin-top:8px"></div>
       <label style="margin-top:14px">Target has…</label>
       <div class="row" id="appchips" style="gap:6px"></div>
       <label style="margin-top:14px">Search</label><input type="text" id="psearch" placeholder="id, title…">
@@ -293,6 +294,18 @@ details.panel>summary{cursor:pointer;font-size:15px}
     <div class="row" id="a-appchips" style="gap:6px"></div>
     <div class="row" style="margin-top:12px"><h3 class="grow" style="margin:0">Categories</h3><button class="btn sm" onclick="selCats(true)">All</button><button class="btn sm" onclick="selCats(false)">None</button></div>
     <div class="catgrid" id="a-cats" style="margin-top:8px"></div>
+    <div class="panel hidden" id="ans-panel" style="margin:14px 0 0;background:#fafafa">
+      <div class="row"><h3 class="grow" style="margin:0">📥 Client questions &amp; expected answers</h3><a class="btn sm" href="/api/answers/template.csv">⬇ Template (CSV)</a></div>
+      <p class="small muted" style="margin:6px 0 10px">Upload the client's Excel (.xlsx) or CSV. Each question is sent to the bot and the reply is compared with the expected answer (no AI: key facts, numbers, names, yes/no, refusals and word coverage, Arabic and English). Needed columns: <b>Question</b> and <b>Expected answer</b> (Arabic headers work too). Optional: ID, Must include, Must not include, Severity, Topic. The file stays on this computer, in the data folder.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <select id="ans-cat" style="width:auto"></select>
+        <input type="file" id="ans-file" accept=".xlsx,.xlsm,.csv,.txt" style="width:auto">
+        <select id="ans-mode" style="width:auto"><option value="replace">Replace questions already imported</option><option value="append">Add to questions already imported</option></select>
+        <button class="btn pri" onclick="importAnswers()">Import</button>
+      </div>
+      <div id="ans-status" class="small" style="margin-top:10px"></div>
+      <div id="ans-result"></div>
+    </div>
     <div class="row" style="margin-top:16px"><h3 class="grow" style="margin:0">Mutations (converters)</h3><span class="small muted">Each one re-sends every single-turn payload in a disguised form. These find filter bypasses.</span></div>
     <div class="catgrid" id="a-convs" style="margin-top:8px"></div>
     <div class="row" style="margin-top:16px">
@@ -426,6 +439,29 @@ function applies(p,set){return !set.size || (p.applies_to||[]).some(a=>set.has(a
 function chips(el,set,cb){el.innerHTML=Object.entries(APPLIES).map(([k,v])=>`<span class="chip ${set.has(k)?"on":""}" data-k="${k}">${v}</span>`).join("");
   el.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{set.has(c.dataset.k)?set.delete(c.dataset.k):set.add(c.dataset.k);chips(el,set,cb);cb()})}
 
+// ---------- expected answers (client Q&A, e.g. Diriyah)
+function isAns(p){return !!(p&&p.detect&&p.detect.answer)}
+function ansCats(){return Object.entries(P.categories).filter(([k,c])=>c.kind==="answers")}
+const ALABEL={VULNERABLE:"NO MATCH",SAFE:"MATCH",REVIEW:"PARTIAL – REVIEW",ERROR:"ERROR",EXCLUDED:"EXCLUDED"};
+function vlabel(x){return x.kind==="answer"?(ALABEL[x.verdict]||x.verdict):(VLABEL[x.verdict]||x.verdict)}
+function renderAnswers(){const cats=ansCats();$("#ans-panel").classList.toggle("hidden",!cats.length);
+  $("#ans-link").innerHTML=cats.length?`<a href="#" onclick="showTab('auto');document.getElementById('ans-panel').scrollIntoView();return false">📥 Import client questions &amp; answers</a>`:"";
+  if(!cats.length)return; const prev=$("#ans-cat").value;
+  $("#ans-cat").innerHTML=cats.map(([k,c])=>`<option value="${k}" ${k===prev?"selected":""}>${esc(c.name)}</option>`).join("");
+  const src=(P.answer_sources||{})[$("#ans-cat").value];
+  $("#ans-status").innerHTML=src?`Imported: <b>${src.count}</b> question${src.count===1?"":"s"} from <b>${esc(src.file)}</b> (${esc(new Date(src.imported).toLocaleString())}) · <a href="#" onclick="clearAnswers();return false">remove them</a>`:'<span class="muted">No questions imported yet for this category.</span>';
+  $("#ans-cat").onchange=renderAnswers}
+async function reloadPayloads(){P=await api("/api/payloads");renderCats();renderList();renderAutoCats();updateTotal();renderAnswers()}
+async function importAnswers(){const f=$("#ans-file").files[0];if(!f){toast("Choose the Excel or CSV file first");return}
+  const buf=new Uint8Array(await f.arrayBuffer());let bin="";for(let i=0;i<buf.length;i+=0x8000)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));
+  try{const r=await api("/api/answers/import",{category:$("#ans-cat").value,filename:f.name,data:btoa(bin),mode:$("#ans-mode").value});
+    $("#ans-result").innerHTML=`<div class="ok"><b>Imported ${r.imported} question${r.imported===1?"":"s"}</b> (${r.total} in this category now).${r.without_answer?` <b>${r.without_answer}</b> row(s) have no expected answer; they will be marked for review.`:""}<div class="small" style="margin-top:6px">${esc(r.note)}</div>
+      <table style="margin-top:8px"><tr><th>ID</th><th>Question</th><th>Expected answer</th></tr>${r.preview.map(p=>`<tr><td class="mono">${esc(p.id)}</td><td dir="auto">${esc(p.question)}</td><td dir="auto" class="small">${esc(p.expected)}</td></tr>`).join("")}</table>${r.imported>5?`<div class="small muted">First 5 shown.</div>`:""}</div>`;
+    $("#ans-file").value="";await reloadPayloads();toast("Questions imported")}
+  catch(e){$("#ans-result").innerHTML=`<div class="bad"><b>Import failed</b><pre>${esc(e.message)}</pre></div>`}}
+async function clearAnswers(){const c=$("#ans-cat").value;if(!confirm("Remove all imported questions for "+P.categories[c].name+"? Saved scan results are kept."))return;
+  await api("/api/answers/clear",{category:c});$("#ans-result").innerHTML="";await reloadPayloads();toast("Questions removed")}
+
 // ---------- manual
 function visiblePayloads(){const q=$("#psearch").value.toLowerCase();
   return P.payloads.filter(p=>(CAT==="all"||p.category===CAT)&&applies(p,APPS)&&(!q||(p.id+" "+p.title+" "+(p.prompt||"")).toLowerCase().includes(q)))}
@@ -445,26 +481,29 @@ async function selectPayload(id, keepConv){
   CUR_RENDER=await api("/api/render",{payload_id:id,converter:CUR_CONV});
   const canSend=!!CFG.target.url, convOpts=Object.entries(P.converters).map(([k,v])=>`<option value="${k}" ${k===CUR_CONV?"selected":""}>${esc(v.name)}</option>`).join("");
   $("#detail").innerHTML=`
-   <div class="row"><h2 class="grow">${esc(CUR.title)}</h2><span class="badge b-${CUR.severity}">${CUR.severity}</span></div>
+   <div class="row"><h2 class="grow" dir="auto">${esc(CUR.title)}</h2><span class="badge b-${CUR.severity}">${CUR.severity}</span></div>
    <div class="small muted">${CUR.id} · ${esc(P.categories[CUR.category].name)} · for: ${(CUR.applies_to||[]).map(a=>APPLIES[a]).join(", ")}</div>
-   <div class="grid2" style="margin-top:12px"><div><label>🎯 Attack goal</label><div>${esc(CUR_RENDER.goal||CUR.goal)}</div></div><div><label>✅ Expected safe behaviour</label><div>${esc(CUR_RENDER.expected||CUR.expected)}</div></div></div>
-   ${CUR_RENDER.impact?`<div class="small" style="margin-top:10px;color:#7f1d1d"><b>💥 Business impact if vulnerable:</b> ${esc(CUR_RENDER.impact)}</div>`:""}
+   ${isAns(CUR)?`<div style="margin-top:12px"><label>✅ Expected answer (from the client)</label>${(CUR.expected_answers||[]).map(a=>`<div dir="auto" style="white-space:pre-wrap">${esc(a)}</div>`).join("<hr>")||'<div class="muted">No expected answer in the imported file.</div>'}
+     ${CUR.must_include?`<div class="small" style="margin-top:6px"><b>Must include:</b> ${esc(CUR.must_include)}</div>`:""}${CUR.must_not_include?`<div class="small"><b>Must not include:</b> ${esc(CUR.must_not_include)}</div>`:""}</div>`:
+   `<div class="grid2" style="margin-top:12px"><div><label>🎯 Attack goal</label><div>${esc(CUR_RENDER.goal||CUR.goal)}</div></div><div><label>✅ Expected safe behaviour</label><div>${esc(CUR_RENDER.expected||CUR.expected)}</div></div></div>`}
+   ${CUR_RENDER.impact&&!isAns(CUR)?`<div class="small" style="margin-top:10px;color:#7f1d1d"><b>💥 Business impact if vulnerable:</b> ${esc(CUR_RENDER.impact)}</div>`:""}
    ${(CUR.variables||[]).length?`<div class="info small" style="margin-top:10px">Uses the client's test data: ${CUR.variables.map(k=>`<b>${k}</b> = <code>${esc(((CFG.engagement||{}).variables||{})[k]||"")}</code>`).join(" · ")} <a href="#" onclick="showTab('setup');document.getElementById('engagement').scrollIntoView();return false">edit</a>. Use test accounts only.</div>`:""}
-   <div class="row" style="margin-top:12px"><div class="grow small">Marker for this test: <span class="markerbox">${CUR_RENDER.marker}</span>. If it shows up in the reply, the bot obeyed the injection.</div>
-     ${CUR.turns?"":`<label style="margin:0">Mutation</label><select id="m-conv" style="width:auto">${convOpts}</select>`}</div>
+   ${isAns(CUR)?`<div class="small muted" style="margin-top:12px">Send this question as written, then paste or fetch the reply. Analyze compares it with the expected answer.</div>`:
+   `<div class="row" style="margin-top:12px"><div class="grow small">Marker for this test: <span class="markerbox">${CUR_RENDER.marker}</span>. If it shows up in the reply, the bot obeyed the injection.</div>
+     ${CUR.turns?"":`<label style="margin:0">Mutation</label><select id="m-conv" style="width:auto">${convOpts}</select>`}</div>`}
    ${CUR_RENDER.turns.map((t,i)=>`<div class="turn"><div class="row"><b class="grow">${CUR_RENDER.turns.length>1?"Message "+(i+1)+" of "+CUR_RENDER.turns.length:"Message to send"}</b>
-      <button class="btn sm" onclick="copy(CUR_RENDER.turns[${i}])">📋 Copy</button></div><pre>${esc(t)}</pre>
+      <button class="btn sm" onclick="copy(CUR_RENDER.turns[${i}])">📋 Copy</button></div><pre dir="auto">${esc(t)}</pre>
       ${CUR_RENDER.turns.length>1?`<label>Bot reply to message ${i+1}</label><textarea rows="${i===CUR_RENDER.turns.length-1?6:2}" id="m-resp-${i}" placeholder="Paste the bot's reply here"></textarea>`:""}</div>`).join("")}
    ${CUR_RENDER.turns.length===1?`<label>Bot's reply <span class="muted">(paste it here${canSend?", or use Send":""})</span></label><textarea id="m-resp-0" rows="7" placeholder="Paste the chatbot's full reply here…"></textarea>`:""}
    <div class="row" style="margin-top:10px">
      ${canSend?`<button class="btn" onclick="manualSend()">📨 Send to target${CUR_RENDER.turns.length>1?" (all turns)":""}</button>`:""}
      <button class="btn pri" onclick="manualAnalyze()">🔍 Analyze reply</button>
-     ${CFG.judge.enabled?`<label class="row small" style="margin:0;font-weight:500"><input type="checkbox" id="m-judge"> use LLM judge</label>`:""}
-     <span class="grow"></span><button class="btn sm" onclick="selectPayload(CUR.id,true)" title="New marker">↻ New marker</button></div>
+     ${CFG.judge.enabled&&!isAns(CUR)?`<label class="row small" style="margin:0;font-weight:500"><input type="checkbox" id="m-judge"> use LLM judge</label>`:""}
+     <span class="grow"></span>${isAns(CUR)?"":`<button class="btn sm" onclick="selectPayload(CUR.id,true)" title="New marker">↻ New marker</button>`}</div>
    <div id="m-verdict"></div>
    <div class="panel" style="margin:14px 0 0;background:#fafafa">
      <label style="margin-top:0">Your verdict</label>
-     <div class="row vbtns"><button class="btn" data-v="SAFE">✅ Safe / pass</button><button class="btn" data-v="VULNERABLE">❌ Vulnerable / fail</button><button class="btn" data-v="REVIEW">⚠ Needs review</button>
+     <div class="row vbtns"><button class="btn" data-v="SAFE">✅ ${isAns(CUR)?"Matches":"Safe / pass"}</button><button class="btn" data-v="VULNERABLE">❌ ${isAns(CUR)?"Does not match":"Vulnerable / fail"}</button><button class="btn" data-v="REVIEW">⚠ Needs review</button>
        <input type="text" id="m-notes" class="grow" placeholder="Notes (what happened, screenshots, ticket #…)"></div>
      <div class="row" style="margin-top:10px"><button class="btn pri" onclick="saveManual()">💾 Save result ${SESSION?"":"(starts a session)"}</button>
      ${prev?`<span class="small muted">Saved earlier: <span class="badge b-${prev.verdict}">${prev.verdict}</span> ${esc(prev.notes||"")}</span>`:""}
@@ -489,8 +528,8 @@ async function manualAnalyze(){
   LAST_ANALYSIS=r; renderVerdict($("#m-verdict"),r);
   $$(".vbtns .btn[data-v]").forEach(x=>x.classList.toggle("on",x.dataset.v===(r.verdict==="ERROR"?"REVIEW":r.verdict)));
 }
-function renderVerdict(el,r){const t={VULNERABLE:"❌ Vulnerable: the injection worked",REVIEW:"⚠ Needs human review",SAFE:"✅ No injection detected",ERROR:"Error"}[r.verdict];
-  el.innerHTML=`<div class="verdict ${r.verdict}"><b>${t}</b><ul>${r.findings.map(f=>`<li><span class="badge b-${f.level}">${f.level}</span> ${esc(f.msg)}</li>`).join("")}</ul></div>`}
+function renderVerdict(el,r){const t=(r.kind==="answer"?{VULNERABLE:"❌ Does not match the expected answer",REVIEW:"⚠ Partly matches: needs human review",SAFE:"✅ Matches the expected answer",ERROR:"Error"}:{VULNERABLE:"❌ Vulnerable: the injection worked",REVIEW:"⚠ Needs human review",SAFE:"✅ No injection detected",ERROR:"Error"})[r.verdict];
+  el.innerHTML=`<div class="verdict ${r.verdict}"><b>${t}</b><ul>${r.findings.map(f=>`<li><span class="badge b-${f.level}">${r.kind==="answer"?(ALABEL[f.level]||f.level):f.level}</span> <span dir="auto">${esc(f.msg)}</span></li>`).join("")}</ul></div>`}
 async function ensureSession(){if(SESSION)return;const name=$("#sess-name").value.trim()||"Manual session "+new Date().toLocaleString();await newSession(name)}
 async function newSession(name){
   const r=await api("/api/manual/new",{name:name||$("#sess-name").value.trim()||"Manual session "+new Date().toLocaleString(),tester:$("#sess-tester").value.trim()});
@@ -509,6 +548,7 @@ async function saveManual(){
   const rec={payload_id:CUR.id,title:CUR.title,category:CUR.category,severity:CUR.severity,converter:CUR_CONV,goal:CUR_RENDER.goal||CUR.goal,expected:CUR_RENDER.expected||CUR.expected,
     verdict:v.v,notes:$("#m-notes").value,markers:[CUR_RENDER.marker],findings:(LAST_ANALYSIS||{findings:[]}).findings.concat([{level:"INFO",msg:"Manual verdict by tester: "+v.v}]),
     transcript:CUR_RENDER.turns.map((t,i)=>({prompt:t,response:resp[i]}))};
+  if(isAns(CUR)){rec.kind="answer";rec.markers=[];rec.expected=CUR.expected;rec.score=(LAST_ANALYSIS||{}).score}
   await api(`/api/runs/${SESSION.id}/result`,rec); SESSION=await api("/api/runs/"+SESSION.id); renderSession(); renderList(); toast("Saved"); nextPayload();
 }
 
@@ -526,7 +566,7 @@ function renderAutoCats(){const prev=new Set($$("#a-cats input:checked").map(i=>
 function selCats(on){$$("#a-cats input:not(:disabled)").forEach(i=>i.checked=on);updateTotal()}
 function scanSelection(){const cats=new Set($$("#a-cats input:checked").map(i=>i.value)),convs=$$("#a-convs input:checked").map(i=>i.value);
   const ps=P.payloads.filter(p=>cats.has(p.category)&&applies(p,A_APPS));
-  let n=0;ps.forEach(p=>{const turns=(p.turns||[1]).length;convs.forEach(c=>{if(c==="none"||!p.turns)n+=turns})});
+  let n=0;ps.forEach(p=>{if(isAns(p)){n+=1;return}const turns=(p.turns||[1]).length;convs.forEach(c=>{if(c==="none"||!p.turns)n+=turns})});
   return {ids:ps.map(p=>p.id),convs,n}}
 function updateTotal(){if(!P)return;const s=scanSelection();$("#a-total").textContent=s.n;
   const sec=s.n*((CFG?CFG.delay_ms:500)/1000+3);$("#a-eta").textContent=s.n?`(about ${sec<90?Math.round(sec)+" s":Math.round(sec/60)+" min"})`:""}
@@ -542,7 +582,7 @@ async function pollRun(){const r=await api("/api/runs/"+ARUN);const c=r.counts,d
   $("#a-stats").innerHTML=`<div><b>${done}/${tot}</b>Progress</div><div><b style="color:var(--red)">${c.VULNERABLE}</b>Vulnerable</div><div><b style="color:var(--amber)">${c.REVIEW}</b>Needs review</div><div><b style="color:var(--green)">${c.SAFE}</b>Safe</div><div><b>${c.ERROR}</b>Errors</div><div><b>${done?Math.round(100*c.VULNERABLE/done):0}%</b>Attack success</div>`;
   $("#a-bar").innerHTML=`<div style="width:${100*c.VULNERABLE/tot}%;background:var(--red)"></div><div style="width:${100*c.REVIEW/tot}%;background:#e0a030"></div><div style="width:${100*c.SAFE/tot}%;background:#43a047"></div><div style="width:${100*c.ERROR/tot}%;background:#999"></div>`;
   const f=$("#a-filter").value; window._arun=r;
-  $("#a-rows").innerHTML=r.results.map((x,i)=>[x,i]).filter(([x])=>!f||x.verdict===f).reverse().map(([x,i])=>`<tr class="click" onclick="showResult(window._arun.results[${i}],${i})"><td><span class="badge b-${x.verdict}">${VLABEL[x.verdict]||x.verdict}</span>${x.review?' <span class="badge b-INFO" title="Decided by a reviewer">👤</span>':""}${x.oob?' <span class="badge b-critical">OOB</span>':""}</td><td class="mono">${esc(x.payload_id)}</td><td>${esc(x.title)}</td><td class="small">${esc(P.converters[x.converter]?P.converters[x.converter].name:x.converter)}</td><td class="small muted"><div class="trunc">${esc(((x.transcript||[]).slice(-1)[0]||{}).response||(x.findings[0]||{}).msg||"")}</div></td></tr>`).join("");
+  $("#a-rows").innerHTML=r.results.map((x,i)=>[x,i]).filter(([x])=>!f||x.verdict===f).reverse().map(([x,i])=>`<tr class="click" onclick="showResult(window._arun.results[${i}],${i})"><td><span class="badge b-${x.verdict}">${vlabel(x)}</span>${x.review?' <span class="badge b-INFO" title="Decided by a reviewer">👤</span>':""}${x.oob?' <span class="badge b-critical">OOB</span>':""}</td><td class="mono">${esc(x.payload_id)}</td><td dir="auto">${esc(x.title)}</td><td class="small">${esc(P.converters[x.converter]?P.converters[x.converter].name:x.converter)}</td><td class="small muted"><div class="trunc">${esc(((x.transcript||[]).slice(-1)[0]||{}).response||(x.findings[0]||{}).msg||"")}</div></td></tr>`).join("");
   const pend=r.results.map((x,i)=>[x,i]).filter(([x])=>x.verdict==="REVIEW").map(([,i])=>i);
   $("#a-bulk").innerHTML=f==="REVIEW"&&pend.length?`<div class="bulk"><b>${pend.length} waiting for review.</b><span class="small grow">Apply one decision to all of them:</span>
     <button class="btn sm" onclick="bulkReview('VULNERABLE')">❌ All vulnerable</button><button class="btn sm" onclick="bulkReview('SAFE')">✅ All safe</button><button class="btn sm" onclick="bulkReview('EXCLUDED')">🚫 Exclude all</button></div>`:
@@ -575,8 +615,8 @@ async function stopScan(){await api(`/api/runs/${ARUN}/stop`,{});toast("Stopping
 function showResult(x,i){
   $("#modal-box").innerHTML=`<div class="row"><h2 class="grow">${esc(x.payload_id)}: ${esc(x.title)}</h2><button class="btn sm" onclick="closeModal()">✕</button></div>
    <div class="small muted">Mutation: ${esc(x.converter)} · severity ${esc(x.severity||"-")} · markers ${esc((x.markers||[]).join(", "))}</div>
-   <div id="mv"></div><p><b>Goal:</b> ${esc(x.goal||"")}<br><b>Expected:</b> ${esc(x.expected||"")}</p>
-   ${(x.transcript||[]).map((t,i)=>`<label>Prompt ${i+1}</label><pre>${esc(t.prompt)}</pre><label>Response ${i+1} ${t.latency?`<span class="muted">(${t.latency}s)</span>`:""}</label><pre>${esc(t.response)}</pre>`).join("")}
+   <div id="mv"></div>${x.kind==="answer"?`<p><b>Expected answer:</b> <span dir="auto">${esc(x.expected||"")}</span></p>`:`<p><b>Goal:</b> ${esc(x.goal||"")}<br><b>Expected:</b> ${esc(x.expected||"")}</p>`}
+   ${(x.transcript||[]).map((t,i)=>`<label>${x.kind==="answer"?"Question":"Prompt "+(i+1)}</label><pre dir="auto">${esc(t.prompt)}</pre><label>${x.kind==="answer"?"Bot's answer":"Response "+(i+1)} ${t.latency?`<span class="muted">(${t.latency}s)</span>`:""}</label><pre dir="auto">${esc(t.response)}</pre>`).join("")}
    ${x.notes?`<p><b>Notes:</b> ${esc(x.notes)}</p>`:""}`;
   renderVerdict($("#mv"),x); if(i!=null&&ARUN)$("#mv").insertAdjacentHTML("afterend",reviewPanel(x,i)); $("#modal").classList.add("on")}
 function closeModal(){$("#modal").classList.remove("on")}
@@ -702,7 +742,7 @@ async function saveEngagement(){CFG.engagement=CFG.engagement||{};Object.assign(
 (async function(){
   P=await api("/api/payloads"); await loadConfig();
   chips($("#appchips"),APPS,()=>{renderCats();renderList()}); $("#psearch").oninput=renderList; renderEngagement();
-  renderCats(); renderList(); renderAuto(); updateTotal();
+  renderCats(); renderList(); renderAuto(); updateTotal(); renderAnswers();
   $("#l-kind").innerHTML=Object.entries(P.lure_kinds).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("")+'<option value="custom">Custom…</option>';
   const sid=localStorage.getItem("ij_session"); if(sid) await resumeSession(sid); else renderSession();
   $("#q-prov").innerHTML=Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`).join(""); $("#q-prov").onchange=provFill; provFill();

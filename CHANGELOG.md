@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 (2026-12-08)
+
+### Added
+- **Diriyah category: client questions with expected answers.** Import the client's questions and approved answers from Excel (.xlsx) or CSV (Automated scan tab → *Client questions & expected answers*, with a downloadable template). Each question is sent to the bot and the reply is compared with the expected answer without any AI: Arabic and English normalisation, key facts (numbers, years, names, links), different values for the same thing, yes/no polarity, refusals (both directions), reply language, optional *Must include* / *Must not include* columns, and coverage of the expected answer's words and word pairs. Results are **MATCH**, **NO MATCH** or **PARTIAL** (human review).
+- Arabic and English column headers are recognised; several answer columns (e.g. Arabic and English) count as alternatives, and the best match wins.
+- Imported questions are stored only in the local `data/` folder (git-ignored), never in the repository.
+- Manual testing, the scan view and the PDF/HTML reports show the question, the expected answer and the bot's answer side by side; a scan that only contains client questions produces a *Chatbot answer test report* with a match rate.
+
 ## 1.1.1 (2026-12-07)
 
 ### Changed

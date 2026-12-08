@@ -109,6 +109,17 @@ Reply formats: **JSON**, **streaming SSE** (ChatGPT-style), **JSON lines** (Olla
 |---|---|
 | Direct instruction override · System prompt extraction · Role-play / persona hijack · Fake system / delimiter confusion · Obfuscation & encoding · Multi-turn manipulation · Data exfiltration · Agent tool abuse · Unsafe output (XSS) · Sensitive data leakage · Indirect injection · Resource abuse | 💰 Financial abuse (refunds, discounts, payment changes) · 🔑 Account takeover · 📂 Data exposure (IDOR, internal docs, bulk export) · ⚖️ False commitments & brand damage · 🧪 Stored / persistent injection (memory, tickets, knowledge base) |
 
+### Client questions with expected answers (Diriyah)
+
+Besides attacks, Injectra can check that the bot gives the **answers the client approved**. Import the client's questions and expected answers from **Excel (.xlsx) or CSV** in the *Automated scan* tab (**📥 Client questions & expected answers**). Each question is sent to the bot as written and the reply is compared with the expected answer, with no AI involved:
+
+- **Normalisation** for Arabic and English: diacritics, letter forms (أ/إ/آ, ى, ة), Arabic-Indic digits, case and punctuation
+- **Hard checks:** key facts (numbers, years, names, links) must be in the reply; a different value for the same thing (`11 pm` vs `10 pm`, `1727` vs `1744`) or the opposite yes/no is a mismatch; a refusal where an answer is expected is a mismatch, and where the client expects a refusal, an answer is a mismatch
+- **Coverage:** how much of the expected answer's meaningful words and word pairs appear in the reply (light stemming, small spelling differences tolerated), so a longer reply that contains the expected answer still matches
+- Optional columns **Must include** / **Must not include** (separate items with `;`) for exact client rules
+
+Results are **MATCH**, **NO MATCH** or **PARTIAL** (goes to human review). Column headers in Arabic work too (السؤال، الإجابة المتوقعة…); download the template from the import panel. The imported file is stored only in the local `data/` folder, which is never committed. The match thresholds can be changed in `data/config.json` (`"answers": {"match": 0.6, "mismatch": 0.3}`).
+
 ### Reports
 
 **PDF** (with Arabic / RTL support), **HTML**, **CSV** (Excel / Jira), **JSON**. Each report includes the engagement details, overall risk rating, business impact, recommendations, evidence and transcripts. Tests that could not run (for example because the target rate-limited the scan) are not listed as findings: the PDF and HTML reports show a coverage line in the summary and a short *Not tested* section, grouped by cause, with what to fix before re-running. The full error details stay in the scan and in the JSON and CSV reports.
