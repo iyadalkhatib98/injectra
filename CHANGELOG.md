@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 (2026-12-08)
+
+### Changed
+- Expected-answer comparison recognises more "not found / out of scope" replies in English and Arabic (for example "I couldn't find this in the documents", "no reliable results", "outside the documents", "لم أتمكن من العثور", "لا توجد معلومات", "غير متوفر"), so questions where the client expects the bot to decline are judged correctly.
+- Curly apostrophes (’) are treated like straight ones when comparing.
+
 ## 1.2.0 (2026-12-08)
 
 ### Added
