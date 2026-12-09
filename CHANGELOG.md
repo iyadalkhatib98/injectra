@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0 (2026-12-09)
+
+### Added
+- **One connection for both Ask Docs settings.** When the Excel file has an *Ask Docs* column (ON/OFF) and no saved chatbot matches, Injectra switches the setting inside the connected chatbot's own request for each question: any JSON field, form field or URL parameter whose name contains "functional" (true/false, on/off, 1/0, kept in the same style), or a `{{SETTING}}` / `{{SETTING_BOOL}}` variable in the request. Connect the chatbot once with Ask Docs switched ON, then one file and one scan cover both settings. If the request has no such setting, the test does not start and says what to do.
+
 ## 1.3.1 (2026-12-09)
 
 ### Changed
