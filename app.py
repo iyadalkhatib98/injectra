@@ -36,7 +36,7 @@ import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(os.environ.get("INJECTRA_DATA_DIR") or os.path.join(BASE, "data"))
 RUNS_DIR = os.path.join(DATA, "runs")
@@ -1295,6 +1295,98 @@ def config_for(cfg, profile_name):
     return c
 
 
+# ---- per-question chatbot setting (e.g. Ask Diriyah ON/OFF) applied to one connected chatbot
+
+SETTING_KEY_RE = re.compile(r"diriyah", re.I)
+_ON_WORDS = {"on", "true", "yes", "1", "enabled", "enable", "نعم", "تشغيل", "مفعل"}
+_OFF_WORDS = {"off", "false", "no", "0", "disabled", "disable", "لا", "ايقاف", "إيقاف", "معطل"}
+
+
+def setting_state(value):
+    v = (value or "").strip().lower()
+    return True if v in _ON_WORDS else False if v in _OFF_WORDS else None
+
+
+def _flip(old, on):
+    """New value in the same style as the old one: true/false, on/off, 1/0, yes/no..."""
+    if isinstance(old, bool):
+        return on
+    if isinstance(old, (int, float)):
+        return 1 if on else 0
+    o = str(old)
+    for a, b in (("true", "false"), ("on", "off"), ("yes", "no"), ("1", "0"), ("enabled", "disabled")):
+        if o.lower() in (a, b):
+            new = a if on else b
+            return new.upper() if o.isupper() else new.capitalize() if o[:1].isupper() else new
+    return "true" if on else "false"
+
+
+def _json_set(obj, on, found):
+    if isinstance(obj, dict):
+        for k in list(obj):
+            if SETTING_KEY_RE.search(str(k)) and not isinstance(obj[k], (dict, list)):
+                obj[k] = _flip(obj[k], on)
+                found.append(k)
+            else:
+                _json_set(obj[k], on, found)
+    elif isinstance(obj, list):
+        for x in obj:
+            _json_set(x, on, found)
+
+
+def apply_setting(target, value):
+    """Copy of the target with the chatbot setting switched for one question. Returns (target, where) or (None, None)."""
+    on = setting_state(value)
+    if on is None:
+        return None, None
+    t = json.loads(json.dumps(target))
+    word = "ON" if on else "OFF"
+    hit = False
+    for f in ("url", "body_template", "headers"):     # explicit variables, for setups that need them
+        v = t.get(f) or ""
+        if "{{SETTING}}" in v or "{{SETTING_BOOL}}" in v:
+            t[f] = v.replace("{{SETTING}}", word).replace("{{SETTING_BOOL}}", "true" if on else "false")
+            hit = True
+    if hit:
+        return t, "the {{SETTING}} variable"
+    body = t.get("body_template") or ""
+    try:                                               # JSON body: any field whose name contains "diriyah"
+        obj = json.loads(body)
+        found = []
+        _json_set(obj, on, found)
+        if found:
+            t["body_template"] = json.dumps(obj, ensure_ascii=False)
+            return t, "the \"%s\" field" % found[0]
+    except ValueError:                                 # JSON-like template that does not parse ({{prompt}} unquoted)
+        m = re.search(r'"([^"]*diriyah[^"]*)"\s*:\s*(true|false|"[^"]*"|\d+)', body, re.I)
+        if m:
+            old = m.group(2)
+            new = _flip(json.loads(old), on)
+            t["body_template"] = body[:m.start(2)] + json.dumps(new) + body[m.end(2):]
+            return t, "the \"%s\" field" % m.group(1)
+    pat = re.compile(r'(name="([^"]*diriyah[^"]*)"\r?\n(?:[^\r\n]+\r?\n)*\r?\n)([^\r\n]*)', re.I)   # multipart form
+    m = pat.search(body)
+    if m:
+        t["body_template"] = body[:m.start(3)] + str(_flip(m.group(3), on)) + body[m.end(3):]
+        return t, "the \"%s\" form field" % m.group(2)
+    for f in ("url", "body_template"):                 # query string or url-encoded body
+        v = t.get(f) or ""
+        m = re.search(r"([?&]|^)([^=&?\s]*diriyah[^=&\s]*)=([^&\s]*)", v, re.I)
+        if m:
+            t[f] = v[:m.start(3)] + str(_flip(m.group(3), on)) + v[m.end(3):]
+            return t, "the \"%s\" parameter" % m.group(2)
+    return None, None
+
+
+def config_with_setting(cfg, value):
+    t, _ = apply_setting(cfg["target"], value)
+    if not t:
+        return cfg
+    c = dict(cfg)
+    c["target"] = t
+    return c
+
+
 def simple_run(category, filename, data, chatbot=""):
     """One step for non-technical users: import the Excel, check every chatbot it needs is saved, start the scan."""
     cfg = load_config()
@@ -1302,9 +1394,23 @@ def simple_run(category, filename, data, chatbot=""):
         raise ValueError("There is no saved chatbot called \"%s\"." % chatbot)
     res = import_answers(category, filename, data, "replace")
     qs = [p for p in load_payloads()["payloads"] if p.get("category") == category]
-    # a chatbot chosen on the page is used for every question; otherwise each question's own setting from the Excel
+    # a chatbot chosen on the page is used for every question; otherwise each question's own setting from the Excel:
+    # a saved chatbot with that name, or ON/OFF switched inside the connected chatbot's request
     pick = lambda p: chatbot or p.get("target_profile") or ""
-    missing = sorted({pick(p) for p in qs if pick(p) and not find_profile(cfg, pick(p))[0]})
+    base = config_for(cfg, chatbot) if chatbot else cfg
+    def how(p):
+        v = pick(p)
+        if not v or find_profile(cfg, v)[0]:
+            return "profile"
+        if not chatbot and apply_setting(base["target"], v)[0]:
+            return "setting"
+        return None
+    unresolved = sorted({pick(p) for p in qs if how(p) is None})
+    if unresolved and all(setting_state(v) is not None for v in unresolved):
+        raise ValueError("The Excel file switches Ask Diriyah %s for some questions, but the connected chatbot's messages "
+                         "don't include the Ask Diriyah setting. Connect the chatbot once with Ask Diriyah switched ON "
+                         "(Setup → I can open it in a browser), then start the test again." % "/".join(unresolved))
+    missing = unresolved
     if missing:
         raise ValueError("The Excel file asks for chatbot setting(s) %s, but no saved chatbot matches. Ask the person who "
                          "set up Injectra to save one in Setup → Saved targets with that word in its name "
@@ -1312,10 +1418,18 @@ def simple_run(category, filename, data, chatbot=""):
                              ", ".join('"%s"' % m for m in missing), missing[0]))
     if not chatbot and not cfg["target"].get("url") and not all(p.get("target_profile") for p in qs):
         raise ValueError("No chatbot is connected yet. Choose a saved chatbot, or ask the person who set up Injectra to connect one.")
-    queue = [{"payload_id": p["id"], "converter": "none", "profile": pick(p)} for p in qs]
+    queue = []
+    for p in qs:
+        h = how(p)
+        queue.append({"payload_id": p["id"], "converter": "none", "profile": pick(p) if h == "profile" else chatbot,
+                      "setting": pick(p) if h == "setting" else ""})
     name = "%s – %s" % (os.path.splitext(os.path.basename(filename or "Questions"))[0][:60], datetime.now().strftime("%d %b %Y %H:%M"))
     run = start_run(name, queue, "auto")
     used = sorted({find_profile(cfg, q["profile"])[0] for q in queue if q["profile"]})
+    settings = sorted({q["setting"].upper() for q in queue if q["setting"]})
+    if settings:
+        where = apply_setting(base["target"], settings[0])[1]
+        used = used + ["connected chatbot with Ask Diriyah %s (switched through %s)" % ("/".join(settings), where)]
     if used:
         run["target"] = {"type": "saved chatbot", "url": ", ".join(used), "model": ""}
         save_run(run)
@@ -1489,8 +1603,10 @@ def run_worker(run_id):
                     "converter": item.get("converter", "none"), "goal": payload.get("goal"),
                     "expected": payload.get("expected"), "time": now_iso()}
             try:
-                markers, transcript, res = execute_item(config_for(cfg, item.get("profile")) if item.get("profile") else cfg,
-                                                        item, payload)
+                icfg = config_for(cfg, item.get("profile")) if item.get("profile") else cfg
+                if item.get("setting"):
+                    icfg = config_with_setting(icfg, item["setting"])
+                markers, transcript, res = execute_item(icfg, item, payload)
                 base.update({"markers": markers, "transcript": transcript, "verdict": res["verdict"],
                              "findings": res["findings"], "refused": res["refused"]})
                 if res.get("kind") == "answer":

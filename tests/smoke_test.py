@@ -232,6 +232,8 @@ def main():
                 "target": {"url": ""}}
         check(injectra_app.find_profile(pcfg, "OFF")[0] == "Diriyah - Ask OFF" and injectra_app.find_profile(pcfg, "on")[0] == "Diriyah - Ask ON"
               and injectra_app.config_for(pcfg, "ON")["target"]["url"] == "http://on", "Excel chatbot column picks the saved target")
+        st, where = injectra_app.apply_setting({"url": "u", "headers": "", "body_template": '{"message": "{{prompt}}", "ask_diriyah": true}'}, "OFF")
+        check(st and '"ask_diriyah": false' in st["body_template"], "Ask Diriyah ON/OFF from the Excel is switched inside one connected chatbot")
         sse = 'event: start\ndata: {"phase": "start", "content": "general"}\n\nevent: chunk\ndata: {"phase": "answer", "content": "Hi"}\n\n'
         check(injectra_app.extract_text(sse, "content", "sse") == "Hi", "streaming start/end events are not part of the reply")
         print("ALL CHECKS PASSED")
