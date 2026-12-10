@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1 (2026-12-10)
+
+### Fixed
+- **Connecting to a chatbot could fail to get the reply.** Streaming bots that send the whole answer in a final "done"/"end" event are read correctly again (1.3.0 skipped those events). Replies cut off when the bot closes the connection early are kept instead of lost.
+- **Slow AI assistants timed out.** The wait for a reply is now 180 seconds (was 60, also for existing setups), with a clear message if a bot is still too slow.
+- **Finding the message in the copied request** is more forgiving: upper/lower case and extra spaces no longer matter, and form or URL parameters with usual names (message, query, text...) are used when the typed message can't be found.
+
 ## 1.4.0 (2026-12-09)
 
 ### Added
