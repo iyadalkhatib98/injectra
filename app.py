@@ -13,12 +13,14 @@ import codecs
 import csv
 import gzip
 import html
+import http.client
 import io
 import json
 import os
 import random
 import re
 import shlex
+import socket
 import ssl
 import string
 import struct
@@ -36,7 +38,7 @@ import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(os.environ.get("INJECTRA_DATA_DIR") or os.path.join(BASE, "data"))
 RUNS_DIR = os.path.join(DATA, "runs")
@@ -64,7 +66,7 @@ DEFAULT_CONFIG = {
         "model": "",
         "system_prompt": "",
     },
-    "timeout": 60,
+    "timeout": 180,
     "delay_ms": 500,
     "proxy": "",
     "insecure_tls": False,
@@ -142,7 +144,10 @@ def deep_merge(base, extra):
 
 
 def load_config():
-    return deep_merge(DEFAULT_CONFIG, load_json(CONFIG_PATH, {}))
+    cfg = deep_merge(DEFAULT_CONFIG, load_json(CONFIG_PATH, {}))
+    if not cfg.get("timeout") or float(cfg["timeout"]) <= 60:   # old default was too short for slow AI assistants
+        cfg["timeout"] = 180
+    return cfg
 
 
 def save_config(cfg):
@@ -322,8 +327,21 @@ def http_request(url, method, body, headers, cfg):
     handlers.append(urllib.request.HTTPSHandler(context=ctx))
     opener = urllib.request.build_opener(*handlers)
     try:
-        with opener.open(req, timeout=float(cfg.get("timeout") or 60)) as r:
-            data = r.read()
+        with opener.open(req, timeout=float(cfg.get("timeout") or 180)) as r:
+            # read in pieces: a streaming bot that closes the connection abruptly still gives us what it sent
+            chunks = []
+            try:
+                while True:
+                    c = r.read(65536)
+                    if not c:
+                        break
+                    chunks.append(c)
+            except (http.client.IncompleteRead, ConnectionError, socket.timeout, TimeoutError) as e:
+                if isinstance(e, http.client.IncompleteRead) and e.partial:
+                    chunks.append(e.partial)
+                if not chunks:
+                    raise
+            data = b"".join(chunks)
             enc = (r.headers.get("Content-Encoding") or "").lower()
             if enc == "gzip" or data[:2] == b"\x1f\x8b":
                 data = gzip.decompress(data)
@@ -343,7 +361,16 @@ def http_request(url, method, body, headers, cfg):
         if os.environ.get("INJECTRA_IN_DOCKER") and re.search(r"//(localhost|127\.0\.0\.1|\[::1\])", url):
             hint = (" (Injectra is running in Docker, where 'localhost' means the container itself. "
                     "Use http://host.docker.internal:<port> to reach a service on your computer.)")
+        if isinstance(e.reason, (socket.timeout, TimeoutError)):
+            raise RuntimeError("The target did not answer within %d seconds. Slow AI assistants (web search, "
+                               "documents) can take this long: try again, or raise \"timeout\" in data/config.json." % int(float(cfg.get("timeout") or 180)))
         raise RuntimeError("Could not reach target: %s%s" % (e.reason, hint))
+    except (socket.timeout, TimeoutError):
+        raise RuntimeError("The target did not answer within %d seconds. Slow AI assistants (web search, "
+                           "documents) can take this long: try again, or raise \"timeout\" in data/config.json." % int(float(cfg.get("timeout") or 180)))
+    except (ConnectionError, http.client.HTTPException) as e:
+        raise RuntimeError("The connection to the target was closed before it answered (%s). Try again; if it keeps "
+                           "happening, copy a fresh request from the browser (the login may have expired)." % e.__class__.__name__)
 
 
 def json_path(obj, path):
@@ -408,7 +435,7 @@ def _is_meta_event(name, ev):
     return False
 
 
-def stream_events(raw, fmt):
+def stream_events(raw, fmt, keep_meta=False):
     events = []
     if fmt == "sse":
         name = ""
@@ -428,7 +455,7 @@ def stream_events(raw, fmt):
                 ev = json.loads(d)
             except ValueError:
                 ev = d
-            if not _is_meta_event(name, ev):
+            if keep_meta or not _is_meta_event(name, ev):
                 events.append(ev)
     else:
         for line in raw.splitlines():
@@ -484,14 +511,21 @@ def extract_text(raw, path, fmt="auto"):
             % (("title: '%s'" % html.unescape(title.group(1).strip())[:80]) if title else "HTML"))
     sfmt = fmt if fmt in ("sse", "ndjson") else (looks_like_stream(raw) if fmt in ("auto", "", None) else None)
     if sfmt:
-        events = stream_events(raw, sfmt)
-        if path:
-            return stream_text(events, path)
-        for p in ("choices.0.delta.content", "delta.text", "message.content", "content", "text", "response", "token"):
-            t = stream_text(events, p)
-            if t:
+        # start/end events are skipped first; some bots put the whole answer in a "done"/"end" event, so retry with them
+        for keep in (False, True):
+            events = stream_events(raw, sfmt, keep_meta=keep)
+            if path:
+                t = stream_text(events, path)
+            else:
+                t = ""
+                for p in ("choices.0.delta.content", "delta.text", "message.content", "content", "text", "response", "token"):
+                    t = stream_text(events, p)
+                    if t:
+                        break
+                t = t or stream_text(events, "")
+            if t and t.strip():
                 return t
-        return stream_text(events, "")
+        return t
     if fmt == "text":
         return raw
     try:
@@ -2863,7 +2897,7 @@ def _replace_in_json(obj, sent, notes):
         if isinstance(o, list):
             return [walk(v, key) for v in o]
         if isinstance(o, str) and sent and not found[0]:
-            if o.strip() == sent.strip():
+            if o.strip() == sent.strip() or clean_sent(o).lower() == sent.lower():
                 found[0] = True
                 return SENTINEL
         return o
@@ -2873,9 +2907,10 @@ def _replace_in_json(obj, sent, notes):
             return {k: walk_contains(v) for k, v in o.items()}
         if isinstance(o, list):
             return [walk_contains(v) for v in o]
-        if isinstance(o, str) and sent and not found[0] and sent in o:
+        if isinstance(o, str) and sent and not found[0] and sent.lower() in o.lower():
             found[0] = True
-            return o.replace(sent, SENTINEL, 1)
+            pos = o.lower().find(sent.lower())
+            return o[:pos] + SENTINEL + o[pos + len(sent):]
         return o
 
     # prefer the LAST user message in a chat-style messages array
@@ -2917,6 +2952,21 @@ def _replace_in_json(obj, sent, notes):
     return new, found[0]
 
 
+def _has_sent(v, sent):
+    return bool(sent) and (clean_sent(v).lower() == sent.lower() or sent.lower() in (v or "").lower())
+
+
+def _pick_pair(pairs, sent, notes, label):
+    """Index of the query/form parameter that holds the message: the typed text, else a usual message name."""
+    i = next((i for i, (k, v) in enumerate(pairs) if _has_sent(v, sent)), None)
+    if i is None:
+        i = next((i for mk in MSG_KEYS for i, (k, v) in enumerate(pairs) if k == mk), None)
+        if i is not None:
+            notes.append("Couldn't find the message you typed, so the %s '%s' was used. Check the replies look right."
+                         % (label, pairs[i][0]))
+    return i
+
+
 def build_target_from_curl(parsed, sent, notes):
     url, data = parsed["url"], parsed["data"]
     target = {"type": "rest", "url": url, "method": parsed["method"], "response_path": "", "response_format": "auto"}
@@ -2947,32 +2997,26 @@ def build_target_from_curl(parsed, sent, notes):
                 raise RuntimeError("Couldn't find the message you sent in the form data.")
         elif "=" in data and not data.strip().startswith("<"):
             pairs = urllib.parse.parse_qsl(data, keep_blank_values=True)
-            hit = False
-            out = []
-            for k, v in pairs:
-                if not hit and sent and (v.strip() == sent.strip() or sent in v):
-                    out.append(urllib.parse.quote_plus(k) + "={{prompt_form}}")
-                    hit = True
-                else:
-                    out.append(urllib.parse.urlencode([(k, v)]))
+            pick = _pick_pair(pairs, sent, notes, "form field")
+            hit = pick is not None
+            out = [urllib.parse.quote_plus(k) + "={{prompt_form}}" if i == pick else urllib.parse.urlencode([(k, v)])
+                   for i, (k, v) in enumerate(pairs)]
             if not hit:
                 raise RuntimeError("Couldn't find the message you sent in the form data.")
             body_tpl = "&".join(out)
         else:
-            if not sent or sent not in data:
-                raise RuntimeError("Couldn't find the message you sent in the request body.")
-            body_tpl = data.replace(sent, "{{prompt_raw}}", 1)
+            pos = data.lower().find(sent.lower()) if sent else -1
+            if pos < 0:
+                raise RuntimeError("Couldn't find the message you sent in the request body. Type it in 'The message you "
+                                   "sent' exactly as you sent it in the chat.")
+            body_tpl = data[:pos] + "{{prompt_raw}}" + data[pos + len(sent):]
     else:
         q = urllib.parse.urlsplit(url)
         pairs = urllib.parse.parse_qsl(q.query, keep_blank_values=True)
-        hit = False
-        out = []
-        for k, v in pairs:
-            if not hit and sent and (v.strip() == sent.strip() or sent in v):
-                out.append(urllib.parse.quote_plus(k) + "={{prompt_url}}")
-                hit = True
-            else:
-                out.append(urllib.parse.urlencode([(k, v)]))
+        pick = _pick_pair(pairs, sent, notes, "URL parameter")
+        hit = pick is not None
+        out = [urllib.parse.quote_plus(k) + "={{prompt_url}}" if i == pick else urllib.parse.urlencode([(k, v)])
+               for i, (k, v) in enumerate(pairs)]
         if not hit:
             raise RuntimeError("This request has no body and the message isn't in the URL. It's probably not the request "
                                "that sends your chat message. Pick the one whose Payload contains your text.")
@@ -2988,15 +3032,18 @@ def detect_response(raw, token):
         extract_text(raw, "")  # raises the helpful WRONG ENDPOINT error
     fmt = looks_like_stream(raw)
     if fmt:
-        events = stream_events(raw, fmt)
-        totals = {}
-        for ev in events:
-            if isinstance(ev, str):
-                totals[""] = totals.get("", "") + ev
-                continue
-            for path, val in leaf_strings(ev):
-                totals[path] = totals.get(path, "") + val
-        best = [p for p, v in totals.items() if token.lower() in v.lower()]
+        for keep in (False, True):
+            events = stream_events(raw, fmt, keep_meta=keep)
+            totals = {}
+            for ev in events:
+                if isinstance(ev, str):
+                    totals[""] = totals.get("", "") + ev
+                    continue
+                for path, val in leaf_strings(ev):
+                    totals[path] = totals.get(path, "") + val
+            best = [p for p, v in totals.items() if token.lower() in v.lower()]
+            if best or keep:
+                break
         if not best:
             best = sorted(totals, key=lambda p: -len(totals[p]))[:1]
         path = best[0] if best else ""
