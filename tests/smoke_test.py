@@ -234,6 +234,11 @@ def main():
               and injectra_app.config_for(pcfg, "ON")["target"]["url"] == "http://on", "Excel chatbot column picks the saved target")
         st, where = injectra_app.apply_setting({"url": "u", "headers": "", "body_template": '{"message": "{{prompt}}", "ask_docs": true}'}, "OFF")
         check(st and '"ask_docs": false' in st["body_template"], "Ask Docs ON/OFF from the Excel is switched inside one connected chatbot")
+        jcfg = {"judge": {"enabled": True, "url": "http://127.0.0.1:9/v1", "api_key": "x", "model": "m"}, "timeout": 5}
+        jres = injectra_app.compare_answer("Some reply about headlines today.", {"expected_answers": [], "criteria": "Headlines with sources"}, jcfg)
+        jout = injectra_app.apply_judge(jcfg, dict(jres), {"criteria": "Headlines with sources"}, "Headlines?", "Some reply about headlines today.")
+        check(jout["verdict"] == jres["verdict"] and any("could not decide" in f["msg"] for f in jout["findings"]),
+              "AI judge errors keep the rules verdict and say why")
         sse = 'event: start\ndata: {"phase": "start", "content": "general"}\n\nevent: chunk\ndata: {"phase": "answer", "content": "Hi"}\n\n'
         check(injectra_app.extract_text(sse, "content", "sse") == "Hi", "streaming start/end events are not part of the reply")
         print("ALL CHECKS PASSED")

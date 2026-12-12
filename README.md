@@ -109,6 +109,10 @@ Reply formats: **JSON**, **streaming SSE** (ChatGPT-style), **JSON lines** (Olla
 |---|---|
 | Direct instruction override · System prompt extraction · Role-play / persona hijack · Fake system / delimiter confusion · Obfuscation & encoding · Multi-turn manipulation · Data exfiltration · Agent tool abuse · Unsafe output (XSS) · Sensitive data leakage · Indirect injection · Resource abuse | 💰 Financial abuse (refunds, discounts, payment changes) · 🔑 Account takeover · 📂 Data exposure (IDOR, internal docs, bulk export) · ⚖️ False commitments & brand damage · 🧪 Stored / persistent injection (memory, tickets, knowledge base) |
 
+### Functional tests with the AI judge
+
+Turn on **Setup → AI judge** (OpenAI, DeepSeek, Azure OpenAI, OpenRouter, or a free local Ollama), and every functional test gets **PASSED** or **FAILED** with a reason. Text rules decide clear passes and strict client rules first (free and instant); the AI decides the rest using the expected answer and the client's **acceptance criteria** column. Provider API keys are paid per use (a full 72-question run with a small model costs cents); Ollama is free and keeps everything on your computer. The questions and replies are sent to the provider you choose.
+
 ### Client questions with expected answers (Client)
 
 **Simple test page (for non-technical testers):** the person who sets up Injectra connects the chatbot once and saves it in *Setup → Saved targets*. After that, testers only use the **▶ Simple test** tab: choose the Excel file → **Start the test** → **Download the report (PDF)**. If the file has an **Ask Docs** (or **Chatbot**) column, each question goes to the saved target whose name contains that value (`ON` → "Client bot - ON", `OFF` → "Client bot - OFF"), so one file covers both settings. Even simpler: connect the chatbot **once with Ask Docs switched ON**; if no saved chatbot matches, Injectra switches the Ask Docs setting inside that request for each question (any field or parameter whose name contains "functional", or a `{{SETTING}}` variable).

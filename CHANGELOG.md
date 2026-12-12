@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0 (2026-12-12)
+
+### Added
+- **AI judge for functional tests.** Each client question gets **PASSED** or **FAILED** with a one-line reason. The text rules still decide clear passes and the client's strict rules (*Must include* / *Must not include*, empty replies); the AI decides everything else: paraphrased answers, live data (news, weather, prices), the client's acceptance criteria, reply language, sources and links. Results say whether the rules or the AI decided, and a person can still change any verdict.
+- **Providers:** OpenAI, DeepSeek, Azure OpenAI, OpenRouter, Ollama on this computer (free, nothing leaves the machine) or any OpenAI-compatible API. Setup → **AI judge**: choose the provider, paste the key, **Test the AI connection**, tick **Use the AI judge**, **Save**.
+- **Acceptance criteria column** in the Excel (headers such as *Acceptance criteria*, *Expected behaviour*, *Test case*, *المعايير*): the client's own requirement for each question, given to the AI judge and shown in the report.
+
+### Changed
+- Functional-test wording everywhere: **PASSED / FAILED / NEEDS REVIEW**, a *Functional test report* with a pass rate, and the first tab is now **✅ Functional test**. The category is renamed *Functional tests: client questions*. Security tests are unchanged.
+
 ## 1.4.1 (2026-12-10)
 
 ### Fixed
