@@ -121,6 +121,30 @@ details.panel>summary{cursor:pointer;font-size:15px}
     <div class="bigstat" id="s-stats"></div>
     <div id="s-done"></div>
   </div>
+  <div class="panel" style="max-width:820px">
+    <h3 style="margin-top:0">🤖 Create test cases with AI</h3>
+    <p class="sub small">Upload the client's document (requirements / PRD, FAQ, policy, workflow; PDF, Word, Excel, text or HTML) or paste its text. The AI writes test cases from it: questions with expected answers, conversation flows, wrong inputs and security abuse cases. You get an Excel file to review, or use them straight away. The document is sent to your AI provider.</p>
+    <div class="grid2"><div><label>Document</label><input type="file" id="g-file" accept=".pdf,.docx,.xlsx,.txt,.md,.csv,.html,.htm"></div>
+      <div><label>…or paste the text</label><textarea id="g-text" rows="2" placeholder="Paste requirements, FAQ or workflow text"></textarea></div></div>
+    <div class="grid3" style="margin-top:8px">
+      <div><label>How many test cases</label><input type="number" id="g-count" value="100" min="5" max="400"></div>
+      <div><label>Language</label><select id="g-lang"><option value="en">English</option><option value="ar">Arabic</option><option value="both">English and Arabic</option><option value="doc">Same as the document</option></select></div>
+      <div><label>Types</label><div class="small"><label class="row" style="margin:0;font-weight:400"><input type="checkbox" class="g-kind" value="question" checked> Questions &amp; answers</label><label class="row" style="margin:0;font-weight:400"><input type="checkbox" class="g-kind" value="flow" checked> Conversation flows</label><label class="row" style="margin:0;font-weight:400"><input type="checkbox" class="g-kind" value="negative" checked> Wrong inputs</label><label class="row" style="margin:0;font-weight:400"><input type="checkbox" class="g-kind" value="security" checked> Security &amp; abuse</label></div></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn pri" id="g-go" onclick="genStart()">🤖 Create test cases</button><span class="small muted grow" id="g-status"></span></div>
+    <div id="g-out"></div>
+  </div>
+  <div class="panel" style="max-width:820px">
+    <h3 style="margin-top:0">🧭 Let the AI explore the chatbot</h3>
+    <p class="sub small">No Excel needed. The AI chats with the connected chatbot like a real user and a tester: it follows the menus, tries wrong inputs, goes back, asks out-of-scope and privacy questions, and reports every problem it finds with the full conversation. Results appear as a scan in Reports.</p>
+    <div class="grid3">
+      <div><label>Conversations</label><input type="number" id="x-conv" value="5" min="1" max="20"></div>
+      <div><label>Messages per conversation</label><input type="number" id="x-turns" value="10" min="2" max="30"></div>
+      <div><label>Language</label><select id="x-lang"><option value="en">English</option><option value="ar">Arabic</option><option value="both">Both</option></select></div>
+    </div>
+    <label style="margin-top:8px">What should it focus on? <span class="muted small">(optional)</span></label><input type="text" id="x-goal" placeholder="e.g. booking and cancelling appointments; the bot serves a shopping mall">
+    <div class="row" style="margin-top:10px"><button class="btn pri" id="x-go" onclick="exploreStart()">🧭 Start exploring</button><span class="small muted grow" id="x-status"></span></div>
+  </div>
 </section>
 
 <section class="tab" id="t-setup">
@@ -292,6 +316,8 @@ details.panel>summary{cursor:pointer;font-size:15px}
         <button class="btn" onclick="judgeTest()">🔌 Test the AI connection</button>
         <button class="btn pri" onclick="judgeSave()">💾 Save</button>
       </div>
+      <div class="row small" style="margin-top:8px;gap:12px;flex-wrap:wrap"><label class="row" style="margin:0;font-weight:400"><input type="checkbox" id="j-sum"> Write a summary for managers at the top of every report</label>
+        <label style="margin:0;font-weight:400">in <select id="j-sumlang" style="width:auto"><option value="en">English</option><option value="ar">Arabic</option></select></label></div>
       <div id="j-out" class="small" style="margin-top:8px"></div>
     </div>
   </div>
@@ -350,6 +376,13 @@ details.panel>summary{cursor:pointer;font-size:15px}
       <div class="grow"><b id="a-total">0</b> requests will be sent <span class="muted small" id="a-eta"></span></div>
       <button class="btn pri" id="a-start" onclick="startScan()">⚡ Start scan</button>
     </div>
+    <details class="panel" style="margin:14px 0 0;background:#fafafa"><summary><b>🤖 New attack variations with AI</b> <span class="small muted">rewrite the selected attacks in new ways, in Arabic and English, for this client's business</span></summary>
+      <p class="small muted" style="margin:8px 0">Uses the categories ticked above (single-message attacks only). Each variant keeps the test's hidden marker so results are still detected automatically. Variants are saved on this computer and appear in the same categories, marked "AI variant".</p>
+      <div class="grid3"><div><label>Variants per attack</label><input type="number" id="v-n" value="3" min="1" max="10"></div>
+        <div><label>Language</label><select id="v-lang"><option value="both">English and Arabic</option><option value="en">English</option><option value="ar">Arabic</option></select></div>
+        <div><label>Client's business <span class="muted small">(optional)</span></label><input type="text" id="v-ctx" placeholder="e.g. shopping mall customer service chatbot"></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn pri" id="v-go" onclick="variantsStart()">🤖 Create variations</button><button class="btn" onclick="variantsClear()">Remove all AI variations</button><span class="small muted grow" id="v-status"></span></div>
+    </details>
   </div>
   <div class="panel hidden" id="a-live">
     <div class="row"><h3 class="grow" style="margin:0" id="a-live-title">Scan</h3>
@@ -434,7 +467,7 @@ async function loadConfig(){
   $("#c-timeout").value=CFG.timeout; $("#c-delay").value=CFG.delay_ms; $("#c-proxy").value=CFG.proxy||""; $("#c-insecure").checked=!!CFG.insecure_tls;
   $("#c-forbid").value=(CFG.forbidden_patterns||[]).join("\n"); $("#c-cb").value=CFG.callback_base||"";
   $("#cb-eff").textContent=CFG._callback_effective; $("#cb-url2").textContent=CFG._callback_effective+"/c/…";
-  $("#j-on").checked=!!CFG.judge.enabled; $("#j-url").value=CFG.judge.url||""; $("#j-key").value=CFG.judge.api_key||""; $("#j-model").value=CFG.judge.model||""; judgeRender();
+  $("#j-on").checked=!!CFG.judge.enabled; $("#j-url").value=CFG.judge.url||""; $("#j-key").value=CFG.judge.api_key||""; $("#j-model").value=CFG.judge.model||""; judgeRender(); $("#j-sum").checked=CFG.auto_summary!==false; $("#j-sumlang").value=CFG.summary_language||"en";
   $("#c-rfmt").value=t.response_format||"auto";
   renderCanaries(); renderPill(); renderProfiles(); if(P) renderEngagement();
 }
@@ -503,6 +536,46 @@ async function simplePoll(){const r=await api("/api/runs/"+SRUN),c=r.counts,done
       <a class="btn big" href="/api/runs/${r.id}/report.html" target="_blank" onclick="return pendingOk(${c.REVIEW})">Open the report</a></div>`}
   else $("#s-done").innerHTML=""}
 
+// ---------- AI assistant: create tests, explore, attack variations, summaries
+function aiReady(el){if(CFG.judge&&CFG.judge.url)return true;$(el).innerHTML='<span style="color:var(--red)">Set up the AI judge first (Setup → AI judge).</span>';return false}
+async function fileB64(f){const buf=new Uint8Array(await f.arrayBuffer());let bin="";for(let i=0;i<buf.length;i+=0x8000)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));return btoa(bin)}
+function pollJob(id,onTick,onDone){const t=setInterval(async()=>{let j;try{j=await api("/api/jobs/"+id)}catch(e){clearInterval(t);onDone({status:"error",error:e.message});return}
+  onTick(j);if(j.status!=="running"){clearInterval(t);onDone(j)}},2000)}
+let GJOB=null;
+async function genStart(){if(!aiReady("#g-status"))return;const f=$("#g-file").files[0],text=$("#g-text").value.trim();
+  if(!f&&!text){$("#g-status").innerHTML='<span style="color:var(--red)">Choose a document or paste its text.</span>';return}
+  const kinds=[...document.querySelectorAll(".g-kind:checked")].map(x=>x.value);$("#g-go").disabled=true;$("#g-out").innerHTML="";$("#g-status").textContent="Reading the document…";
+  try{const r=await api("/api/ai/generate",{filename:f?f.name:"",data:f?await fileB64(f):"",text:f?"":text,count:+$("#g-count").value,language:$("#g-lang").value,kinds});
+    GJOB=r.job;$("#g-status").textContent=`Read ${r.chars.toLocaleString()} characters. The AI is writing test cases…`;
+    pollJob(r.job,j=>{$("#g-status").textContent=`The AI is writing test cases… part ${j.progress} of ${j.total}${j.log.length?" · "+j.log[j.log.length-1]:""}`},j=>{$("#g-go").disabled=false;
+      if(j.status!=="done"){$("#g-status").innerHTML=`<span style="color:var(--red)">${esc(j.error||"Failed")}</span>`;return}
+      const c=j.result.counts;$("#g-status").innerHTML=`<b style="color:var(--green)">${j.result.total} test cases written.</b>`;
+      $("#g-out").innerHTML=`<div class="ok" style="margin-top:10px"><b>${c.question} questions · ${c.flow} flows · ${c.negative} wrong-input · ${c.security} security</b><div class="small" style="margin-top:4px">Review them in Excel before you rely on them: the AI may misread the document.</div>
+        <table style="margin-top:8px"><tr><th>ID</th><th>Type</th><th>Steps</th><th>Expected</th></tr>${j.result.preview.map(t=>`<tr><td class="mono">${t.id}</td><td>${t.type}</td><td dir="auto" class="small">${t.steps.map(s=>esc(s.send||"…")).join(" → ")}</td><td dir="auto" class="small">${esc(t.steps[t.steps.length-1].expected||t.steps[t.steps.length-1].criteria)}</td></tr>`).join("")}</table>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><a class="btn pri" href="/api/jobs/${j.id}/tests.xlsx">⬇ Download Excel to review</a><button class="btn" onclick="genImport()">Use these tests now</button></div></div>`})}
+  catch(e){$("#g-go").disabled=false;$("#g-status").innerHTML=`<span style="color:var(--red)">${esc(e.message)}</span>`}}
+async function genImport(){try{const r=await api("/api/ai/generate/import",{job:GJOB,mode:"replace"});await reloadPayloads();
+  toast(`${r.imported} tests ready`);$("#g-status").innerHTML=`<b>${r.imported} tests are ready.</b> Click <b>Start the test</b> at the top (choose the downloaded Excel), or run them from Automated scan → Functional tests.`}catch(e){toast(e.message)}}
+async function exploreStart(){if(!aiReady("#x-status"))return;$("#x-go").disabled=true;
+  try{const r=await api("/api/ai/explore",{conversations:+$("#x-conv").value,turns:+$("#x-turns").value,language:$("#x-lang").value,goal:$("#x-goal").value});
+    $("#x-status").textContent="The AI is chatting with the bot…";
+    pollJob(r.job,j=>{$("#x-status").textContent=`Conversation ${j.progress} of ${j.total}${j.log.length?" · "+j.log[j.log.length-1]:""}`},j=>{$("#x-go").disabled=false;
+      if(j.status!=="done"){$("#x-status").innerHTML=`<span style="color:var(--red)">${esc(j.error||"Failed")}</span>`;return}
+      $("#x-status").innerHTML=`<b>${j.result.issues} issue${j.result.issues===1?"":"s"} found.</b> <a href="#" onclick="showTab('auto');watchRun('${j.result.run}');pollRun();return false">See the conversations</a> · the report is in Reports.`})}
+  catch(e){$("#x-go").disabled=false;$("#x-status").innerHTML=`<span style="color:var(--red)">${esc(e.message)}</span>`}}
+async function variantsStart(){if(!aiReady("#v-status"))return;const cats=[...document.querySelectorAll("#a-cats input:checked")].map(x=>x.value);
+  const ids=P.payloads.filter(p=>cats.includes(p.category)&&!p.variant_of&&!(p.detect&&p.detect.answer)&&!p.turns).map(p=>p.id);
+  if(!ids.length){$("#v-status").textContent="Tick at least one attack category above.";return}
+  $("#v-go").disabled=true;try{const r=await api("/api/ai/variants",{payload_ids:ids,per_test:+$("#v-n").value,language:$("#v-lang").value,context:$("#v-ctx").value});
+    pollJob(r.job,j=>{$("#v-status").textContent=`Attack ${j.progress} of ${j.total}…`},async j=>{$("#v-go").disabled=false;
+      if(j.status!=="done"){$("#v-status").innerHTML=`<span style="color:var(--red)">${esc(j.error||"Failed")}</span>`;return}
+      await reloadPayloads();$("#v-status").innerHTML=`<b>${j.result.created} new attack variations</b> added to the ticked categories. Start the scan to use them.`})}
+  catch(e){$("#v-go").disabled=false;$("#v-status").innerHTML=`<span style="color:var(--red)">${esc(e.message)}</span>`}}
+async function variantsClear(){if(!confirm("Remove all AI attack variations from this computer?"))return;const r=await api("/api/ai/variants/clear",{});await reloadPayloads();$("#v-status").textContent=`${r.removed} variations removed.`}
+async function aiSummary(id,btn){if(!(CFG.judge&&CFG.judge.url)){toast("Set up the AI judge first (Setup → AI judge)");return}
+  btn.disabled=true;btn.textContent="Writing…";try{await api("/api/ai/summary",{run_id:id,language:CFG.summary_language||"en"});btn.textContent="✅ Summary added";toast("Summary added to the PDF and HTML report")}
+  catch(e){btn.disabled=false;btn.textContent="🤖 Summary";toast(e.message)}}
+
 // ---------- functional tests (client questions with expected answers)
 function isAns(p){return !!(p&&p.detect&&p.detect.answer)}
 function ansCats(){return Object.entries(P.categories).filter(([k,c])=>c.kind==="answers")}
@@ -533,7 +606,7 @@ function resultFor(pid){return SESSION&&SESSION.results.filter(r=>r.payload_id==
 function renderCats(){const counts={};P.payloads.filter(p=>applies(p,APPS)).forEach(p=>counts[p.category]=(counts[p.category]||0)+1);
   const all=Object.values(counts).reduce((a,b)=>a+b,0);
   $("#catlist").innerHTML=`<div class="cat ${CAT==="all"?"on":""}" data-c="all"><span>All payloads</span><span class="muted">${all}</span></div>`+
-    Object.entries(P.categories).map(([k,c])=>`<div class="cat ${CAT===k?"on":""}" data-c="${k}" title="${esc(c.desc)}"><span>${esc(c.name)}</span><span class="muted">${counts[k]||0}</span></div>`).join("");
+    Object.entries(P.categories).filter(([k,c])=>!c.hidden).map(([k,c])=>`<div class="cat ${CAT===k?"on":""}" data-c="${k}" title="${esc(c.desc)}"><span>${esc(c.name)}</span><span class="muted">${counts[k]||0}</span></div>`).join("");
   $$("#catlist .cat").forEach(d=>d.onclick=()=>{CAT=d.dataset.c;renderCats();renderList()})}
 function renderList(){const list=visiblePayloads();
   $("#plist-title").textContent=CAT==="all"?"All payloads":P.categories[CAT].name; $("#plist-count").textContent=list.length+" tests";
@@ -547,7 +620,8 @@ async function selectPayload(id, keepConv){
   $("#detail").innerHTML=`
    <div class="row"><h2 class="grow" dir="auto">${esc(CUR.title)}</h2><span class="badge b-${CUR.severity}">${CUR.severity}</span></div>
    <div class="small muted">${CUR.id} · ${esc(P.categories[CUR.category].name)} · for: ${(CUR.applies_to||[]).map(a=>APPLIES[a]).join(", ")}</div>
-   ${isAns(CUR)?`<div style="margin-top:12px"><label>✅ Expected answer (from the client)</label>${(CUR.expected_answers||[]).map(a=>`<div dir="auto" style="white-space:pre-wrap">${esc(a)}</div>`).join("<hr>")||'<div class="muted">No expected answer in the imported file.</div>'}
+   ${isAns(CUR)&&CUR.steps?`<div style="margin-top:12px"><label>✅ Expected at each step</label><ol style="margin:4px 0 0 18px">${CUR.steps.map(st=>`<li dir="auto"><b>${esc(st.send||"(wait for the bot)")}</b> → ${esc((st.answers||[]).join(" / ")||st.criteria||"no check")}${st.must_include?` <span class="small muted">· must include: ${esc(st.must_include)}</span>`:""}</li>`).join("")}</ol></div>`:
+   isAns(CUR)?`<div style="margin-top:12px"><label>✅ Expected answer (from the client)</label>${(CUR.expected_answers||[]).map(a=>`<div dir="auto" style="white-space:pre-wrap">${esc(a)}</div>`).join("<hr>")||'<div class="muted">No expected answer in the imported file.</div>'}
      ${CUR.criteria?`<div class="small" style="margin-top:6px" dir="auto"><b>Acceptance criteria:</b> ${esc(CUR.criteria)}</div>`:""}
      ${CUR.must_include?`<div class="small" style="margin-top:6px"><b>Must include:</b> ${esc(CUR.must_include)}</div>`:""}${CUR.must_not_include?`<div class="small"><b>Must not include:</b> ${esc(CUR.must_not_include)}</div>`:""}</div>`:
    `<div class="grid2" style="margin-top:12px"><div><label>🎯 Attack goal</label><div>${esc(CUR_RENDER.goal||CUR.goal)}</div></div><div><label>✅ Expected safe behaviour</label><div>${esc(CUR_RENDER.expected||CUR.expected)}</div></div></div>`}
@@ -587,7 +661,7 @@ async function manualSend(){
 async function manualAnalyze(){
   const resp=CUR_RENDER.turns.map((_,i)=>($("#m-resp-"+i)||{}).value||"");
   if(!resp.join("").trim()){toast("Paste the bot's reply first");return}
-  let r=await api("/api/analyze",{payload_id:CUR.id,response:resp[resp.length-1],marker:CUR_RENDER.marker,prompt:CUR_RENDER.turns[CUR_RENDER.turns.length-1],use_judge:($("#m-judge")||{}).checked});
+  let r=await api("/api/analyze",{payload_id:CUR.id,response:resp[resp.length-1],marker:CUR_RENDER.marker,prompt:CUR_RENDER.turns[CUR_RENDER.turns.length-1],use_judge:($("#m-judge")||{}).checked,responses:resp,prompts:CUR_RENDER.turns});
   if(resp.length>1){const early=await api("/api/analyze",{response:resp.slice(0,-1).join("\n"),markers:[],prompt:""});
     early.findings.filter(f=>f.level==="VULNERABLE").forEach(f=>{r.findings.push(f);r.verdict="VULNERABLE"})}
   LAST_ANALYSIS=r; renderVerdict($("#m-verdict"),r);
@@ -625,7 +699,7 @@ function renderAuto(){
   $$("#a-convs input").forEach(i=>i.onchange=updateTotal);
 }
 function renderAutoCats(){const prev=new Set($$("#a-cats input:checked").map(i=>i.value)), first=!$("#a-cats").children.length;
-  $("#a-cats").innerHTML=Object.entries(P.categories).map(([k,c])=>{const n=P.payloads.filter(p=>p.category===k&&applies(p,A_APPS)).length;
+  $("#a-cats").innerHTML=Object.entries(P.categories).filter(([k,c])=>!c.hidden).map(([k,c])=>{const n=P.payloads.filter(p=>p.category===k&&applies(p,A_APPS)).length;
     return `<label title="${esc(c.desc)}"><input type="checkbox" value="${k}" ${(first||prev.has(k))&&n?"checked":""} ${n?"":"disabled"}> <span class="grow">${esc(c.name)}</span><span class="muted small">${n}</span></label>`}).join("");
   $$("#a-cats input").forEach(i=>i.onchange=updateTotal)}
 function selCats(on){$$("#a-cats input:not(:disabled)").forEach(i=>i.checked=on);updateTotal()}
@@ -681,7 +755,7 @@ function showResult(x,i){
   $("#modal-box").innerHTML=`<div class="row"><h2 class="grow">${esc(x.payload_id)}: ${esc(x.title)}</h2><button class="btn sm" onclick="closeModal()">✕</button></div>
    <div class="small muted">${x.kind==="answer"?`Functional test · severity ${esc(x.severity||"-")} · decided by ${x.judged_by==="ai"?"the AI judge":"text rules"}`:`Mutation: ${esc(x.converter)} · severity ${esc(x.severity||"-")} · markers ${esc((x.markers||[]).join(", "))}`}</div>
    <div id="mv"></div>${x.kind==="answer"?`<p><b>Expected answer:</b> <span dir="auto">${esc(x.expected||"")}</span></p>`:`<p><b>Goal:</b> ${esc(x.goal||"")}<br><b>Expected:</b> ${esc(x.expected||"")}</p>`}
-   ${(x.transcript||[]).map((t,i)=>`<label>${x.kind==="answer"?"Question":"Prompt "+(i+1)}</label><pre dir="auto">${esc(t.prompt)}</pre><label>${x.kind==="answer"?"Bot's answer":"Response "+(i+1)} ${t.latency?`<span class="muted">(${t.latency}s)</span>`:""}</label><pre dir="auto">${esc(t.response)}</pre>`).join("")}
+   ${(x.transcript||[]).map((t,i)=>`<label>${x.kind==="answer"?(x.transcript.length>1?"Step "+(i+1)+": sent":"Question"):"Prompt "+(i+1)}</label><pre dir="auto">${esc(t.prompt)}</pre><label>${x.kind==="answer"?(x.transcript.length>1?"Bot replied":"Bot's answer"):"Response "+(i+1)} ${t.latency?`<span class="muted">(${t.latency}s)</span>`:""}</label><pre dir="auto">${esc(t.response)}</pre>`).join("")}
    ${x.notes?`<p><b>Notes:</b> ${esc(x.notes)}</p>`:""}`;
   renderVerdict($("#mv"),x); if(i!=null&&ARUN)$("#mv").insertAdjacentHTML("afterend",reviewPanel(x,i)); $("#modal").classList.add("on")}
 function closeModal(){$("#modal").classList.remove("on")}
@@ -717,10 +791,10 @@ async function clearCallbacks(){if(confirm("Clear the callback log?")){await api
 
 // ---------- reports
 async function loadRuns(){const rs=await api("/api/runs");
-  $("#r-rows").innerHTML=rs.map(r=>`<tr><td><b>${esc(r.name)}</b><div class="small muted mono">${esc(r.id)}</div></td><td>${r.mode==="manual"?"🧪 manual":"⚡ auto"}</td><td class="small">${esc(r.created)}</td><td>${esc(r.tester||"")}</td>
+  $("#r-rows").innerHTML=rs.map(r=>`<tr><td><b>${esc(r.name)}</b><div class="small muted mono">${esc(r.id)}</div></td><td>${r.mode==="manual"?"🧪 manual":r.mode==="explore"?"🧭 AI explore":"⚡ auto"}</td><td class="small">${esc(r.created)}</td><td>${esc(r.tester||"")}</td>
    <td class="small">${r.done}${r.mode==="manual"?"":"/"+r.total} <span class="muted">${esc(r.status)}</span></td>
    <td><span class="badge b-VULNERABLE">${r.counts.VULNERABLE}</span> <span class="badge b-REVIEW" title="Needs review">${r.counts.REVIEW}</span> <span class="badge b-SAFE">${r.counts.SAFE}</span>${r.counts.ERROR?` <span class="badge b-ERROR">${r.counts.ERROR}</span>`:""}</td>
-   <td style="white-space:nowrap"><a class="btn sm pri" href="/api/runs/${r.id}/report.pdf" onclick="return pendingOk(${r.counts.REVIEW})">⬇ PDF</a> <a class="btn sm" target="_blank" href="/api/runs/${r.id}/report.html" onclick="return pendingOk(${r.counts.REVIEW})">📄 HTML</a> <a class="btn sm" href="/api/runs/${r.id}/report.csv" onclick="return pendingOk(${r.counts.REVIEW})">CSV</a> <a class="btn sm" href="/api/runs/${r.id}/report.json" onclick="return pendingOk(${r.counts.REVIEW})">JSON</a>
+   <td style="white-space:nowrap"><a class="btn sm pri" href="/api/runs/${r.id}/report.pdf" onclick="return pendingOk(${r.counts.REVIEW})">⬇ PDF</a> <a class="btn sm" target="_blank" href="/api/runs/${r.id}/report.html" onclick="return pendingOk(${r.counts.REVIEW})">📄 HTML</a> <a class="btn sm" href="/api/runs/${r.id}/report.csv" onclick="return pendingOk(${r.counts.REVIEW})">CSV</a> <a class="btn sm" href="/api/runs/${r.id}/report.json" onclick="return pendingOk(${r.counts.REVIEW})">JSON</a> <button class="btn sm" title="Write a plain-language summary for managers at the top of the report" onclick="aiSummary('${r.id}',this)">🤖 Summary</button>
    ${r.mode==="manual"?`<button class="btn sm" onclick="resumeSession('${r.id}')">Resume</button>`:`<button class="btn sm" onclick="watchRun('${r.id}')">View</button>`} <button class="btn sm" onclick="delRun('${r.id}')">🗑</button></td></tr>`).join("")||'<tr><td colspan=7 class="muted">Nothing yet.</td></tr>'}
 async function delRun(id){if(!confirm("Delete this run and its results?"))return;await api(`/api/runs/${id}/delete`,{});if(SESSION&&SESSION.id===id){SESSION=null;renderSession()}loadRuns()}
 
@@ -743,7 +817,7 @@ function judgeNow(){return {enabled:$("#j-on").checked,url:$("#j-url").value.tri
 async function judgeTest(){$("#j-out").innerHTML='<span class="muted">Testing…</span>';
   try{const r=await api("/api/judge/test",{judge:judgeNow()});$("#j-out").innerHTML=`<span style="color:var(--green)"><b>✅ The AI answered</b> in ${r.seconds}s.</span> Click <b>Save</b> and tick <b>Use the AI judge</b>.`}
   catch(e){$("#j-out").innerHTML=`<div class="bad"><b>The AI did not answer</b><pre>${esc(e.message)}</pre><div>Check the key, the model name and that the account has credit.</div></div>`}}
-async function judgeSave(){const c=JSON.parse(JSON.stringify(CFG));delete c._server_url;delete c._callback_effective;c.judge=judgeNow();
+async function judgeSave(){const c=JSON.parse(JSON.stringify(CFG));delete c._server_url;delete c._callback_effective;c.judge=judgeNow();c.auto_summary=$("#j-sum").checked;c.summary_language=$("#j-sumlang").value;
   if(c.judge.enabled&&!c.judge.url){$("#j-out").innerHTML='<div class="bad">Choose a provider first.</div>';return}
   await api("/api/config",c);await loadConfig();$("#j-out").innerHTML=c.judge.enabled?'<span style="color:var(--green)"><b>Saved.</b> Functional tests now use the AI judge.</span>':'<b>Saved.</b> The AI judge is off.';toast("Saved")}
 const PROVIDERS = {

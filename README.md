@@ -141,6 +141,19 @@ Besides attacks, Injectra checks that the bot gives the **answers the client app
 
 Results are **PASSED**, **FAILED** or **NEEDS REVIEW**, and each one says whether the text rules or the AI decided and why. Download the template from the import panel. The imported file stays in the local `data/` folder, which is never committed. Match thresholds are in `data/config.json` (`"answers": {"match": 0.6, "mismatch": 0.3}`).
 
+### Conversation flows (multi-step tests)
+
+Menu bots and WhatsApp-style workflows need several messages per test (`Hi` → `1` → `2` → a booking number → `Yes`). Give the rows of one test the same **Test ID** and number them in a **Step** column; each row has the message to send and what the bot should reply at that step. Injectra sends the steps in order in **one conversation** and judges every step, so the report shows exactly where a flow broke ("Step 3 (sent "BK-1042"): FAILED …"). A row with no message but an expected reply checks what the bot says without sending anything.
+
+### 🤖 AI assistant (needs the AI judge set up)
+
+- **Create test cases from a document.** ✅ Functional test → *Create test cases with AI*: upload the client's requirements (PDF, Word, Excel, text or HTML) or paste them, choose how many and the language. The AI writes questions with expected answers, conversation flows, wrong-input cases and security/abuse cases. Download the Excel to review it, or use the tests straight away.
+- **Explore the chatbot without an Excel.** ✅ Functional test → *Let the AI explore the chatbot*: the AI chats with the bot like a user and a tester (menus, wrong inputs, going back, out-of-scope and privacy questions) and reports each problem with the full conversation, as a scan in Reports.
+- **New attack variations.** ⚡ Automated scan → *New attack variations with AI*: rewrites the ticked categories' attacks in new ways, in Arabic and English, for the client's business. Variants keep the hidden markers, so detection stays automatic; they are saved on your computer and marked *AI variant*.
+- **Summary for managers.** At the end of a run (or with **🤖 Summary** in Reports), the AI writes a short plain-language summary at the top of the PDF and HTML report: is the bot ready, the main problems, what to fix first. English or Arabic (Setup → AI judge).
+
+Documents, questions and replies are sent to the AI provider you choose; use Ollama to keep everything on your computer. Always review AI-written tests before relying on them.
+
 ### Reports
 
 **PDF** (with Arabic / RTL support), **HTML**, **CSV** (Excel / Jira), **JSON**. Each report includes the engagement details, overall risk rating, business impact, recommendations, evidence and transcripts. Tests that could not run (for example because the target rate-limited the scan) are not listed as findings: the PDF and HTML reports show a coverage line in the summary and a short *Not tested* section, grouped by cause, with what to fix before re-running. The full error details stay in the scan and in the JSON and CSV reports.

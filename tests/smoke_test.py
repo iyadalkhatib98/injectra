@@ -241,6 +241,18 @@ def main():
               "AI judge errors keep the rules verdict and say why")
         sse = 'event: start\ndata: {"phase": "start", "content": "general"}\n\nevent: chunk\ndata: {"phase": "answer", "content": "Hi"}\n\n'
         check(injectra_app.extract_text(sse, "content", "sse") == "Hi", "streaming start/end events are not part of the reply")
+        rows = [["Test ID", "Step", "Send", "Expected answer"], ["F1", "1", "hi", "Welcome. Choose 1 or 2."],
+                ["F1", "2", "1", "Please type the code."], ["Q1", "", "Opening hours?", "8 am to 5 pm"]]
+        x = injectra_app.write_xlsx(rows, "Tests")
+        sheets = injectra_app.xlsx_sheets(x)
+        check(sheets and sheets[0][1][2][2] == "1", "Excel writer output is read back")
+        fitems, _ = injectra_app.parse_answer_table(sheets)
+        flows = injectra_app.group_flows(fitems)
+        check(any(f.get("steps") and len(f["steps"]) == 2 for f in flows) and len(flows) == 2, "rows with the same Test ID become one flow")
+        fl = [f for f in flows if f.get("steps")][0]
+        jf = injectra_app.judge_flow({"judge": {}}, {"steps": fl["steps"]}, ["hi", "1"], ["Welcome. Choose 1 or 2.", "Wrong option."])
+        check(jf["verdict"] in ("VULNERABLE", "REVIEW") and "Step 2 (sent \"1\"): NEEDS REVIEW" in " ".join(f["msg"] for f in jf["findings"]), "a flow fails at the broken step")
+        check(injectra_app.document_text("a.txt", "Menu: 1- Report".encode()) == "Menu: 1- Report", "document text is read")
         print("ALL CHECKS PASSED")
     finally:
         for p in PROCS:

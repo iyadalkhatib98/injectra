@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0 (2026-12-13)
+
+### Added
+- **Conversation flows.** Rows with the same *Test ID* and a *Step* column become one multi-step test, sent in one conversation and judged step by step. Reports show each step's message and verdict.
+- **AI writes test cases from a document** (PDF, Word, Excel, text, HTML or pasted text): questions and answers, flows, wrong inputs and security/abuse cases, downloadable as Excel or used straight away.
+- **AI explores the chatbot** by itself and reports problems with full conversations (new *AI exploration* run type).
+- **AI attack variations**: new Arabic and English versions of the selected attacks, tailored to the client's business, saved locally and marked *AI variant*.
+- **Summary for managers** at the top of the PDF and HTML reports, written automatically at the end of a run or with **🤖 Summary** in Reports (English or Arabic).
+
 ## 1.6.1 (2026-12-13)
 
 ### Changed
