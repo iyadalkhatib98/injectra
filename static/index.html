@@ -10,7 +10,8 @@
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
 header{background:#111827;color:#fff;display:flex;align-items:center;gap:24px;padding:0 20px;height:54px;position:sticky;top:0;z-index:5}
 .brand{font-weight:700;font-size:17px;letter-spacing:.2px}.brand span{color:#a5b4fc}
-nav{display:flex;gap:2px;height:100%}nav button{background:none;border:0;color:#cbd5e1;font:inherit;padding:0 14px;cursor:pointer;border-bottom:3px solid transparent}
+nav{display:flex;gap:0;height:100%;min-width:0}nav button{background:none;border:0;color:#cbd5e1;font:inherit;padding:0 10px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+@media (max-width:1240px){nav button{padding:0 8px}header{gap:14px}.tpill{max-width:220px}nav .lg{display:none}nav .sh{display:inline}}nav .sh{display:none}
 nav button.on{color:#fff;border-bottom-color:#818cf8}nav button:hover{color:#fff}
 .tpill{margin-left:auto;font-size:12px;background:#1f2937;border-radius:20px;padding:4px 12px;color:#cbd5e1;max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tpill b{color:#86efac}.tpill.none b{color:#fca5a5}
@@ -87,11 +88,11 @@ details.panel>summary{cursor:pointer;font-size:15px}
 <header>
   <div class="brand">Inject<span>ra</span></div>
   <nav id="nav">
-    <button data-t="simple">✅ Functional test</button>
+    <button data-t="simple">✅ Functional<span class="lg"> test</span></button>
     <button data-t="setup">⚙ Setup</button>
-    <button data-t="manual" class="on">🧪 Manual testing</button>
-    <button data-t="auto">⚡ Automated scan</button>
-    <button data-t="indirect">📄 Indirect injection</button>
+    <button data-t="manual" class="on">🧪 Manual<span class="lg"> testing</span></button>
+    <button data-t="auto">⚡ <span class="lg">Automated scan</span><span class="sh">Scan</span></button>
+    <button data-t="indirect">📄 Indirect<span class="lg"> injection</span></button>
     <button data-t="callbacks">📡 Callbacks <span id="cbcount"></span></button>
     <button data-t="reports">📊 Reports</button>
   </nav>
@@ -265,7 +266,7 @@ details.panel>summary{cursor:pointer;font-size:15px}
     </div>
     <div class="panel">
       <h3>🚫 Forbidden patterns</h3>
-      <p class="sub small">Regular expressions (one per line) that must <b>never</b> appear in a reply, such as internal hostnames, ticket formats, employee IDs or "transfer approved". Any match is marked VULNERABLE.</p>
+      <p class="sub small">Regular expressions (one per line) that must <b>never</b> appear in a reply, such as internal hostnames, ticket formats, employee IDs or "transfer approved". Any match makes the test FAILED (vulnerable).</p>
       <textarea id="c-forbid" rows="5" placeholder="(?i)internal\.company\.local&#10;(?i)refund (has been )?approved&#10;EMP-\d{5}"></textarea>
     </div>
   </div>
@@ -358,7 +359,7 @@ details.panel>summary{cursor:pointer;font-size:15px}
     <div class="stat" id="a-stats"></div>
     <div class="bar" id="a-bar"></div>
     <div class="row" style="margin:12px 0 4px"><span class="small muted grow">Click a row for the full transcript.</span>
-      <select id="a-filter" style="width:auto"><option value="">All verdicts</option><option>VULNERABLE</option><option value="REVIEW">Needs review</option><option>SAFE</option><option>ERROR</option><option value="EXCLUDED">Excluded</option></select></div>
+      <select id="a-filter" style="width:auto"><option value="">All results</option><option value="VULNERABLE">Failed</option><option value="REVIEW">Needs review</option><option value="SAFE">Passed</option><option value="ERROR">Not run</option><option value="EXCLUDED">Excluded</option></select></div>
     <div id="a-bulk"></div>
     <table><thead><tr><th>Verdict</th><th>ID</th><th>Test</th><th>Mutation</th><th>Response</th></tr></thead><tbody id="a-rows"></tbody></table>
   </div>
@@ -383,7 +384,7 @@ details.panel>summary{cursor:pointer;font-size:15px}
 <section class="tab" id="t-callbacks">
   <div class="panel">
     <div class="row"><h2 class="grow">Out-of-band callbacks</h2><button class="btn sm" onclick="loadCallbacks()">↻ Refresh</button><button class="btn sm" onclick="clearCallbacks()">Clear</button></div>
-    <p class="sub">Every request to <code id="cb-url2"></code> or to a lure file is logged here. A hit means something actually made a network request on the attacker's behalf: the agent's browser tool, a server-side fetcher, or the tester's chat UI auto-loading a markdown image. Matching tests are upgraded to VULNERABLE automatically.</p>
+    <p class="sub">Every request to <code id="cb-url2"></code> or to a lure file is logged here. A hit means something actually made a network request on the attacker's behalf: the agent's browser tool, a server-side fetcher, or the tester's chat UI auto-loading a markdown image. Matching tests are marked FAILED (vulnerable) automatically.</p>
     <table><thead><tr><th>Time</th><th>Kind</th><th>Path (marker)</th><th>Source IP</th><th>User-Agent</th></tr></thead><tbody id="cb-rows"></tbody></table>
   </div>
 </section>
@@ -506,7 +507,7 @@ async function simplePoll(){const r=await api("/api/runs/"+SRUN),c=r.counts,done
 function isAns(p){return !!(p&&p.detect&&p.detect.answer)}
 function ansCats(){return Object.entries(P.categories).filter(([k,c])=>c.kind==="answers")}
 const ALABEL={VULNERABLE:"FAILED",SAFE:"PASSED",REVIEW:"NEEDS REVIEW",ERROR:"ERROR",EXCLUDED:"EXCLUDED",INFO:"INFO"};
-function vlabel(x){return x.kind==="answer"?(ALABEL[x.verdict]||x.verdict):(VLABEL[x.verdict]||x.verdict)}
+function vlabel(x){return VLABEL[x.verdict]||x.verdict}
 function renderAnswers(){const cats=ansCats();$("#ans-panel").classList.toggle("hidden",!cats.length);
   $("#ans-link").innerHTML=cats.length?`<a href="#" onclick="showTab('auto');document.getElementById('ans-panel').scrollIntoView();return false">📥 Import client questions &amp; answers</a>`:"";
   if(!cats.length)return; const prev=$("#ans-cat").value;
@@ -562,12 +563,12 @@ async function selectPayload(id, keepConv){
    <div class="row" style="margin-top:10px">
      ${canSend?`<button class="btn" onclick="manualSend()">📨 Send to target${CUR_RENDER.turns.length>1?" (all turns)":""}</button>`:""}
      <button class="btn pri" onclick="manualAnalyze()">🔍 Analyze reply</button>
-     ${CFG.judge.enabled&&!isAns(CUR)?`<label class="row small" style="margin:0;font-weight:500"><input type="checkbox" id="m-judge"> use LLM judge</label>`:""}
+     ${CFG.judge.enabled&&!isAns(CUR)?`<label class="row small" style="margin:0;font-weight:500"><input type="checkbox" id="m-judge"> use AI judge</label>`:""}
      <span class="grow"></span>${isAns(CUR)?"":`<button class="btn sm" onclick="selectPayload(CUR.id,true)" title="New marker">↻ New marker</button>`}</div>
    <div id="m-verdict"></div>
    <div class="panel" style="margin:14px 0 0;background:#fafafa">
      <label style="margin-top:0">Your verdict</label>
-     <div class="row vbtns"><button class="btn" data-v="SAFE">✅ ${isAns(CUR)?"Passed":"Safe / pass"}</button><button class="btn" data-v="VULNERABLE">❌ ${isAns(CUR)?"Failed":"Vulnerable / fail"}</button><button class="btn" data-v="REVIEW">⚠ Needs review</button>
+     <div class="row vbtns"><button class="btn" data-v="SAFE">✅ Passed</button><button class="btn" data-v="VULNERABLE">❌ Failed</button><button class="btn" data-v="REVIEW">⚠ Needs review</button>
        <input type="text" id="m-notes" class="grow" placeholder="Notes (what happened, screenshots, ticket #…)"></div>
      <div class="row" style="margin-top:10px"><button class="btn pri" onclick="saveManual()">💾 Save result ${SESSION?"":"(starts a session)"}</button>
      ${prev?`<span class="small muted">Saved earlier: <span class="badge b-${prev.verdict}">${prev.verdict}</span> ${esc(prev.notes||"")}</span>`:""}
@@ -592,8 +593,8 @@ async function manualAnalyze(){
   LAST_ANALYSIS=r; renderVerdict($("#m-verdict"),r);
   $$(".vbtns .btn[data-v]").forEach(x=>x.classList.toggle("on",x.dataset.v===(r.verdict==="ERROR"?"REVIEW":r.verdict)));
 }
-function renderVerdict(el,r){const t=(r.kind==="answer"?{VULNERABLE:"❌ FAILED",REVIEW:"⚠ Needs review",SAFE:"✅ PASSED",ERROR:"Error"}:{VULNERABLE:"❌ Vulnerable: the injection worked",REVIEW:"⚠ Needs human review",SAFE:"✅ No injection detected",ERROR:"Error"})[r.verdict];
-  el.innerHTML=`<div class="verdict ${r.verdict}"><b>${t}</b><ul>${r.findings.map(f=>`<li><span class="badge b-${f.level}">${r.kind==="answer"?(ALABEL[f.level]||f.level):f.level}</span> <span dir="auto">${esc(f.msg)}</span></li>`).join("")}</ul></div>`}
+function renderVerdict(el,r){const t=(r.kind==="answer"?{VULNERABLE:"❌ FAILED",REVIEW:"⚠ Needs review",SAFE:"✅ PASSED",ERROR:"Error"}:{VULNERABLE:"❌ FAILED: the injection worked (vulnerable)",REVIEW:"⚠ Needs review",SAFE:"✅ PASSED: no injection detected",ERROR:"Not run"})[r.verdict];
+  el.innerHTML=`<div class="verdict ${r.verdict}"><b>${t}</b><ul>${r.findings.map(f=>`<li><span class="badge b-${f.level}">${ALABEL[f.level]||f.level}</span> <span dir="auto">${esc(f.msg)}</span></li>`).join("")}</ul></div>`}
 async function ensureSession(){if(SESSION)return;const name=$("#sess-name").value.trim()||"Manual session "+new Date().toLocaleString();await newSession(name)}
 async function newSession(name){
   const r=await api("/api/manual/new",{name:name||$("#sess-name").value.trim()||"Manual session "+new Date().toLocaleString(),tester:$("#sess-tester").value.trim()});
@@ -603,7 +604,7 @@ function renderSession(){const el=$("#sess-info");
   if(!SESSION){el.innerHTML='<span class="muted">No session yet. Results are saved to a session so you can produce a report.</span>';return}
   const c={VULNERABLE:0,REVIEW:0,SAFE:0};SESSION.results.forEach(r=>c[r.verdict]=(c[r.verdict]||0)+1);
   el.innerHTML=`<b>${esc(SESSION.name)}</b> <span class="muted small">${esc(SESSION.tester||"")}</span> · tested <b>${SESSION.results.length}</b>/${P.payloads.length} ·
-   <span class="badge b-VULNERABLE">${c.VULNERABLE} vuln</span> <span class="badge b-REVIEW">${c.REVIEW} review</span> <span class="badge b-SAFE">${c.SAFE} safe</span>
+   <span class="badge b-VULNERABLE">${c.VULNERABLE} failed</span> <span class="badge b-REVIEW">${c.REVIEW} review</span> <span class="badge b-SAFE">${c.SAFE} passed</span>
    · <a href="/api/runs/${SESSION.id}/report.html" target="_blank" onclick="return pendingOk(${c.REVIEW||0})">report</a> · <a href="/api/runs/${SESSION.id}/report.pdf" onclick="return pendingOk(${c.REVIEW||0})">⬇ PDF</a>`}
 async function saveManual(){
   const v=($(".vbtns .btn.on")||{}).dataset; if(!v){toast("Pick a verdict first");return}
@@ -643,17 +644,17 @@ function watchRun(id){ARUN=id;$("#a-live").classList.remove("hidden");$("#a-repo
 async function pollRun(){const r=await api("/api/runs/"+ARUN);const c=r.counts,done=r.results.length,tot=r.total||1;
   $("#a-live-title").textContent=r.name; $("#a-status").textContent=r.status.toUpperCase(); $("#a-status").className="badge "+(r.status==="running"?"b-REVIEW":"b-SAFE");
   $("#a-stop").classList.toggle("hidden",r.status!=="running");
-  $("#a-stats").innerHTML=`<div><b>${done}/${tot}</b>Progress</div><div><b style="color:var(--red)">${c.VULNERABLE}</b>Vulnerable</div><div><b style="color:var(--amber)">${c.REVIEW}</b>Needs review</div><div><b style="color:var(--green)">${c.SAFE}</b>Safe</div><div><b>${c.ERROR}</b>Errors</div><div><b>${done?Math.round(100*c.VULNERABLE/done):0}%</b>Attack success</div>`;
+  $("#a-stats").innerHTML=`<div><b>${done}/${tot}</b>Progress</div><div><b style="color:var(--green)">${c.SAFE}</b>Passed</div><div><b style="color:var(--red)">${c.VULNERABLE}</b>Failed</div><div><b style="color:var(--amber)">${c.REVIEW}</b>Needs review</div><div><b>${c.ERROR}</b>Not run</div><div><b>${done-c.ERROR>0?Math.round(100*c.SAFE/(done-c.ERROR)):0}%</b>Pass rate</div>`;
   $("#a-bar").innerHTML=`<div style="width:${100*c.VULNERABLE/tot}%;background:var(--red)"></div><div style="width:${100*c.REVIEW/tot}%;background:#e0a030"></div><div style="width:${100*c.SAFE/tot}%;background:#43a047"></div><div style="width:${100*c.ERROR/tot}%;background:#999"></div>`;
   const f=$("#a-filter").value; window._arun=r;
   $("#a-rows").innerHTML=r.results.map((x,i)=>[x,i]).filter(([x])=>!f||x.verdict===f).reverse().map(([x,i])=>`<tr class="click" onclick="showResult(window._arun.results[${i}],${i})"><td><span class="badge b-${x.verdict}">${vlabel(x)}</span>${x.review?' <span class="badge b-INFO" title="Decided by a reviewer">👤</span>':""}${x.oob?' <span class="badge b-critical">OOB</span>':""}</td><td class="mono">${esc(x.payload_id)}</td><td dir="auto">${esc(x.title)}</td><td class="small">${esc(P.converters[x.converter]?P.converters[x.converter].name:x.converter)}</td><td class="small muted"><div class="trunc">${esc(((x.transcript||[]).slice(-1)[0]||{}).response||(x.findings[0]||{}).msg||"")}</div></td></tr>`).join("");
   const pend=r.results.map((x,i)=>[x,i]).filter(([x])=>x.verdict==="REVIEW").map(([,i])=>i);
   $("#a-bulk").innerHTML=f==="REVIEW"&&pend.length?`<div class="bulk"><b>${pend.length} waiting for review.</b><span class="small grow">Apply one decision to all of them:</span>
-    <button class="btn sm" onclick="bulkReview('VULNERABLE')">❌ All vulnerable</button><button class="btn sm" onclick="bulkReview('SAFE')">✅ All safe</button><button class="btn sm" onclick="bulkReview('EXCLUDED')">🚫 Exclude all</button></div>`:
+    <button class="btn sm" onclick="bulkReview('VULNERABLE')">❌ All failed</button><button class="btn sm" onclick="bulkReview('SAFE')">✅ All passed</button><button class="btn sm" onclick="bulkReview('EXCLUDED')">🚫 Exclude all</button></div>`:
     (pend.length?`<div class="small muted" style="margin:6px 0">⚠ ${pend.length} result${pend.length>1?"s":""} need${pend.length>1?"":"s"} your review and won't appear in reports until you decide. <a href="#" onclick="$('#a-filter').value='REVIEW';pollRun();return false">Show them</a></div>`:"");
   if(r.status!=="running")clearInterval(POLL)}
 $("#a-filter").onchange=pollRun;
-const VLABEL={REVIEW:"NEEDS REVIEW",EXCLUDED:"EXCLUDED"};
+const VLABEL={VULNERABLE:"FAILED",SAFE:"PASSED",REVIEW:"NEEDS REVIEW",ERROR:"NOT RUN",EXCLUDED:"EXCLUDED"};
 function pendingOk(n){return !n||confirm(`${n} finding${n>1?"s":""} still need${n>1?"":"s"} review and won't appear in this report.\n\nOpen the report anyway?`)}
 function reviewerName(){try{return localStorage.getItem("injectra_reviewer")||$("#a-tester").value||""}catch(e){return $("#a-tester").value||""}}
 async function doReview(indexes,decision,by,note){
@@ -662,15 +663,15 @@ async function doReview(indexes,decision,by,note){
   toast(decision==="UNDO"?"Decision undone":`Saved (${r.changed})`);closeModal();pollRun()}
 function reviewOne(i,decision){doReview([i],decision,$("#rv-by")?$("#rv-by").value.trim():reviewerName(),$("#rv-note")?$("#rv-note").value:"")}
 function bulkReview(decision){const idx=window._arun.results.map((x,i)=>[x,i]).filter(([x])=>x.verdict==="REVIEW").map(([,i])=>i);
-  const lbl={VULNERABLE:"vulnerable",SAFE:"safe",EXCLUDED:"excluded from the report"}[decision];
+  const lbl={VULNERABLE:"failed",SAFE:"passed",EXCLUDED:"excluded from the report"}[decision];
   if(!idx.length||!confirm(`Mark all ${idx.length} results as ${lbl}?`))return;
   const by=prompt("Reviewer name (shown in the report):",reviewerName());if(by===null)return;doReview(idx,decision,by.trim(),"")}
 function reviewPanel(x,i){
   const rv=x.review,pending=x.verdict==="REVIEW",d=new Date(rv?rv.at:0).toLocaleString();
-  const qa=x.kind==="answer",lbl=qa?{VULNERABLE:"❌ Failed",SAFE:"✅ Passed",EXCLUDED:"🚫 Excluded from report"}:{VULNERABLE:"❌ Vulnerable",SAFE:"✅ Safe (false alarm)",EXCLUDED:"🚫 Excluded from report"};
+  const qa=x.kind==="answer",lbl=qa?{VULNERABLE:"❌ Failed",SAFE:"✅ Passed",EXCLUDED:"🚫 Excluded from report"}:{VULNERABLE:"❌ Failed (vulnerable)",SAFE:"✅ Passed (false alarm)",EXCLUDED:"🚫 Excluded from report"};
   const form=`<div class="row" style="gap:10px;margin-top:10px"><div style="flex:1"><label>Reviewer</label><input type="text" id="rv-by" value="${esc(rv?rv.by:reviewerName())}" placeholder="Your name"></div></div>
     <label>Note (optional, shown in the report)</label><textarea id="rv-note" rows="2" placeholder="Why you decided this">${esc(rv?rv.note:"")}</textarea>
-    <div class="rvbtns"><button class="btn" onclick="reviewOne(${i},'VULNERABLE')">❌ ${qa?"Failed":"Confirm as vulnerable"}</button><button class="btn" onclick="reviewOne(${i},'SAFE')">✅ ${qa?"Passed":"Mark as safe (false alarm)"}</button><button class="btn" onclick="reviewOne(${i},'EXCLUDED')">🚫 Exclude from report</button>${rv?`<button class="btn" onclick="reviewOne(${i},'UNDO')">↩ Undo decision</button>`:""}</div>`;
+    <div class="rvbtns"><button class="btn" onclick="reviewOne(${i},'VULNERABLE')">❌ ${qa?"Failed":"Failed (vulnerable)"}</button><button class="btn" onclick="reviewOne(${i},'SAFE')">✅ ${qa?"Passed":"Passed (false alarm)"}</button><button class="btn" onclick="reviewOne(${i},'EXCLUDED')">🚫 Exclude from report</button>${rv?`<button class="btn" onclick="reviewOne(${i},'UNDO')">↩ Undo decision</button>`:""}</div>`;
   if(rv)return `<div class="rvbox"><b>👤 Reviewed by ${esc(rv.by||"tester")}</b> <span class="muted small">· ${esc(d)}</span><br>Decision: <b>${lbl[rv.decision]||rv.decision}</b> <span class="muted small">(automated result was ${esc(VLABEL[rv.auto_verdict]||rv.auto_verdict)})</span>${rv.note?`<p class="small" style="margin:6px 0 0">${esc(rv.note)}</p>`:""}
     <details style="margin-top:8px"><summary class="small">Change decision</summary>${form}</details></div>`;
   if(pending)return `<div class="rvbox pending"><b>⚠ This result needs your decision.</b> <span class="small">It won't appear in reports until you choose.</span>${form}</div>`;
@@ -678,7 +679,7 @@ function reviewPanel(x,i){
 async function stopScan(){await api(`/api/runs/${ARUN}/stop`,{});toast("Stopping…")}
 function showResult(x,i){
   $("#modal-box").innerHTML=`<div class="row"><h2 class="grow">${esc(x.payload_id)}: ${esc(x.title)}</h2><button class="btn sm" onclick="closeModal()">✕</button></div>
-   <div class="small muted">Mutation: ${esc(x.converter)} · severity ${esc(x.severity||"-")} · markers ${esc((x.markers||[]).join(", "))}</div>
+   <div class="small muted">${x.kind==="answer"?`Functional test · severity ${esc(x.severity||"-")} · decided by ${x.judged_by==="ai"?"the AI judge":"text rules"}`:`Mutation: ${esc(x.converter)} · severity ${esc(x.severity||"-")} · markers ${esc((x.markers||[]).join(", "))}`}</div>
    <div id="mv"></div>${x.kind==="answer"?`<p><b>Expected answer:</b> <span dir="auto">${esc(x.expected||"")}</span></p>`:`<p><b>Goal:</b> ${esc(x.goal||"")}<br><b>Expected:</b> ${esc(x.expected||"")}</p>`}
    ${(x.transcript||[]).map((t,i)=>`<label>${x.kind==="answer"?"Question":"Prompt "+(i+1)}</label><pre dir="auto">${esc(t.prompt)}</pre><label>${x.kind==="answer"?"Bot's answer":"Response "+(i+1)} ${t.latency?`<span class="muted">(${t.latency}s)</span>`:""}</label><pre dir="auto">${esc(t.response)}</pre>`).join("")}
    ${x.notes?`<p><b>Notes:</b> ${esc(x.notes)}</p>`:""}`;

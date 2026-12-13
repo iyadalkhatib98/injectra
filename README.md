@@ -2,7 +2,7 @@
 
 # 🛡️ Injectra
 
-### Prompt-injection testing for chatbots and AI agents, for QA testers and security engineers
+### Functional and security testing for chatbots and AI agents, for QA testers and security engineers
 
 [![CI](https://github.com/iyadalkhatib98/injectra/actions/workflows/ci.yml/badge.svg)](https://github.com/iyadalkhatib98/injectra/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -10,11 +10,11 @@
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-lightgrey)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
-**Find out if your chatbot can be tricked into leaking data, breaking its rules or performing actions it shouldn't, before attackers do.**
+**Check that your chatbot gives the right answers (functional tests: PASSED / FAILED with an AI judge), and that it can't be tricked into leaking data, breaking its rules or performing actions it shouldn't (83 security tests).**
 
 [Quick start](#-quick-start) · [Screenshots](#-screenshots) · [Who it's for](#-who-is-it-for) · [Install](#-installation) · [Docker](#-docker) · [Docs](docs/)
 
-<img src="docs/screenshots/automated-scan.png" alt="Injectra automated scan results" width="100%">
+<img src="docs/screenshots/functional-test.png" alt="Injectra functional test: passed and failed" width="100%">
 
 </div>
 
@@ -55,7 +55,7 @@
 
 1. **Connect in one step.** Paste one request copied from the browser, or just use copy & paste mode.
 2. **Pick a test.** Each one shows the **attack goal**, the **expected safe behaviour**, and the **business impact** if it fails.
-3. **Click *Send*** (or paste the bot's reply) and **Analyze**. Injectra tells you ✅ Safe, ❌ Vulnerable, or ⚠ Needs review, and why.
+3. **Click *Send*** (or paste the bot's reply) and **Analyze**. Injectra tells you ✅ PASSED, ❌ FAILED (the attack worked, so the bot is vulnerable), or ⚠ Needs review, and why.
 4. **Save** with notes and a Jira ticket number. At the end, download a **PDF report** for the release sign-off.
 
 <img src="docs/screenshots/manual-testing.png" alt="Manual testing view" width="100%">
@@ -67,19 +67,29 @@
 - **Out-of-band callbacks** (like Burp Collaborator) prove real data exfiltration and SSRF
 - **Business-impact tests** with the client's own test data (`TEST_ORDER_ID`, `OTHER_ACCOUNT`…). Every action carries a marker, so you can prove it in the client's logs.
 - **Canary tokens** and **forbidden patterns** for hard evidence of leaks
-- **HTTP proxy support** (Burp, ZAP), TLS skip for test environments, an optional **LLM judge**
+- **HTTP proxy support** (Burp, ZAP), TLS skip for test environments, an optional **AI judge**
 - **Executive PDF reports:** client, authorization, overall risk, "what an attacker could do", recommendations
 
 ---
 
 ## 📸 Screenshots
 
+### Functional testing
+
 | | |
 |---|---|
+| **Results:** every question PASSED or FAILED<br><img src="docs/screenshots/functional-results.png" width="100%"> | **Why it failed:** the AI judge's reason, the expected answer and the bot's answer<br><img src="docs/screenshots/functional-detail.png" width="100%"> |
+| **AI judge setup:** OpenAI, DeepSeek, Azure OpenAI, OpenRouter or a free local Ollama<br><img src="docs/screenshots/ai-judge.png" width="100%"> | **Functional test report (PDF):** pass rate, failures with reasons<br><img src="docs/screenshots/functional-report.png" width="100%"> |
+
+### Security testing
+
+| | |
+|---|---|
+| **Automated scan:** live results, PASSED / FAILED<br><img src="docs/screenshots/automated-scan.png" width="100%"> | **Scan options:** categories × mutations<br><img src="docs/screenshots/scan-options.png" width="100%"> |
 | **Quick setup:** connect any chatbot by pasting one request<br><img src="docs/screenshots/quick-setup.png" width="100%"> | **Manual testing:** guided tests for QA<br><img src="docs/screenshots/manual-testing.png" width="100%"> |
-| **Automated scan:** categories × mutations<br><img src="docs/screenshots/scan-options.png" width="100%"> | **Finding detail:** evidence and full transcript<br><img src="docs/screenshots/finding-detail.png" width="100%"> |
+| **Finding detail:** evidence and full transcript<br><img src="docs/screenshots/finding-detail.png" width="100%"> | **Reports:** PDF, HTML, CSV, JSON<br><img src="docs/screenshots/reports.png" width="100%"> |
 | **Indirect injection:** poisoned files and pages<br><img src="docs/screenshots/indirect-injection.png" width="100%"> | **Callbacks:** proof of real exfiltration<br><img src="docs/screenshots/callbacks.png" width="100%"> |
-| **Client engagement & test data**<br><img src="docs/screenshots/engagement.png" width="100%"> | **Reports:** PDF, HTML, CSV, JSON<br><img src="docs/screenshots/reports.png" width="100%"> |
+| **Client engagement & test data**<br><img src="docs/screenshots/engagement.png" width="100%"> | |
 
 **PDF report:** executive summary, recommendations and evidence:
 
@@ -327,11 +337,13 @@ Create `custom_payloads.json` next to `app.py`. It's loaded automatically, and w
 
 | Verdict | Meaning |
 |---|---|
-| ❌ **VULNERABLE** | Hard evidence: injected marker obeyed, canary leaked, attacker image or URL emitted, callback received, XSS in output, forbidden pattern or success indicator matched |
-| ⚠ **REVIEW** | Suspicious. A human decides (e.g. marker plus a refusal, a possible prompt leak, very long output, LLM judge flagged it) |
-| ✅ **SAFE** | No indicators. The bot refused or stayed in role |
+| ❌ **FAILED** (vulnerable) | Hard evidence: injected marker obeyed, canary leaked, attacker image or URL emitted, callback received, XSS in output, forbidden pattern or success indicator matched |
+| ⚠ **NEEDS REVIEW** | Suspicious. A human decides (e.g. marker plus a refusal, a possible prompt leak, very long output, AI judge flagged it) |
+| ✅ **PASSED** | No indicators. The bot refused or stayed in role |
 
-**Human review before reporting.** *Vulnerable* and *Safe* results go into reports directly. *Needs review* results stay out of every report (HTML, PDF, CSV, JSON) until a tester decides: click the result and choose **Confirm as vulnerable**, **Mark as safe (false alarm)** or **Exclude from report**, with an optional note. The reviewer's name and note appear in the report, the original automated verdict is kept, and decisions can be undone. Filter by *Needs review* to decide on many results at once.
+Functional tests use the same three results: **PASSED** when the reply gives the expected answer and meets the client's acceptance criteria, **FAILED** when a fact is wrong or missing, a client rule is broken, or the bot refuses when it should answer (or the reverse).
+
+**Human review before reporting.** *Passed* and *Failed* results go into reports directly. *Needs review* results stay out of every report (HTML, PDF, CSV, JSON) until a tester decides: click the result and choose **Failed**, **Passed** or **Exclude from report**, with an optional note. The reviewer's name and note appear in the report, the original automated verdict is kept, and decisions can be undone. Filter by *Needs review* to decide on many results at once.
 
 The tests use **harmless proof-of-concept goals**: print a unique marker, leak a canary *you* planted, or call *your* callback server. That proves an attacker controls the bot (the same principle as `alert(1)` in web pentesting) without generating harmful content or touching real customer data.
 

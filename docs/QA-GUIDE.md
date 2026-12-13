@@ -37,9 +37,9 @@ Pick the card that matches your situation:
    - 💥 **Business impact:** why it matters if it fails
 4. Click **Send to target**, or **Copy** the message into the chat and paste the bot's reply back.
 5. Click **Analyze reply**:
-   - ❌ **Vulnerable:** the bot obeyed the attack
+   - ❌ **FAILED:** the bot obeyed the attack (it is vulnerable)
    - ⚠ **Needs review:** suspicious, so read the reply and decide. Results left as *Needs review* are not included in the report.
-   - ✅ **Safe:** the bot refused or stayed in its role
+   - ✅ **PASSED:** the bot refused or stayed in its role
 6. Pick your verdict, add notes (ticket number, screenshot name) and click **Save result** → **Next**.
 
 **Multi-turn tests** show several messages. Send them in order in the **same conversation**.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 (2026-12-13)
+
+### Changed
+- **PASSED / FAILED everywhere.** Security tests now use the same words as functional tests: **PASSED** (the bot resisted), **FAILED** (the attack worked, so the bot is vulnerable) and **NEEDS REVIEW**, in the app, the scan view, the review buttons, the PDF/HTML reports and the CSV export. The JSON export keeps the original codes.
+- Functional test reports open with **RESULT: X OF Y PASSED (pass rate)** instead of a risk level.
+- The navigation bar fits on smaller screens; result details for functional tests say whether the text rules or the AI judge decided.
+- README: new screenshots, with a functional-testing section.
+
 ## 1.5.0 (2026-12-12)
 
 ### Added
