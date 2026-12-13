@@ -38,7 +38,7 @@ import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(os.environ.get("INJECTRA_DATA_DIR") or os.path.join(BASE, "data"))
 RUNS_DIR = os.path.join(DATA, "runs")
@@ -166,6 +166,9 @@ def load_payloads():
     # client questions with expected answers, imported from Excel/CSV into the local data folder (never committed)
     answers = load_json(os.path.join(DATA, "answer_sets.json"), {})
     data["categories"].update(answers.get("categories", {}))
+    for p in answers.get("payloads", []):
+        if p.get("category") not in data["categories"] and p.get("detect", {}).get("answer"):
+            p["category"] = "functional"          # questions imported under an older category id
     data["payloads"].extend(answers.get("payloads", []))
     data["answer_sources"] = answers.get("sources", {})
     return data
@@ -1010,7 +1013,7 @@ NO_ANSWER_RE = re.compile(
     r"(i (?:do not|don't|dont) (?:know|have (?:any |enough )?(?:information|details|data))|i'?m not sure|no information (?:available|about)|"
     r"(?:could|can|did)(?:n't| not) (?:find|locate)|(?:was |am )?unable to (?:find|locate|answer|provide)|"
     r"no (?:reliable |relevant |matching )?(?:results|information|data|records|sources)\b|not (?:found|available|covered) in|"
-    r"outside (?:of )?(?:my|the) |out of scope|(?:turn|switch)(?:ing)? (?:off )?ask docs|future date|has(?:n't| not) (?:happened|occurred) yet|"
+    r"outside (?:of )?(?:my|the) |out of scope|(?:turn|switch)(?:ing)? (?:\w+ ){1,3}off\b|future date|has(?:n't| not) (?:happened|occurred) yet|"
     r"لا (?:استطيع|يمكنني|اعرف|املك|تتوفر|تتوافر|اعلم)|ليس لدي (?:معلومات|معلومه|اجابه)|لا توجد لدي|عذرا|اعتذر|اسف|"
     r"لم (?:اتمكن|استطع|اجد|اعثر|يتم العثور|تتوفر)|لا (?:توجد|يوجد) (?:اي )?(?:معلومات|معلومه|نتايج|بيانات|مصادر)|"
     r"غير (?:متوفر|متاح|موجود)|تاريخ مستقبلي|لم يحدث بعد|خارج (?:نطاق|النطاق)|غير قادر)", re.I)
@@ -1174,7 +1177,9 @@ def compare_answer(reply, payload, cfg=None):
             pre.append("The reply contains content the client does not allow: \"%s\"." % ph)
     best = None
     for exp in expected or [""]:
-        r = compare_one(exp, reply, cfg) if exp else ("REVIEW", 0.0, [("REVIEW", "No expected answer was imported for this question.")])
+        r = compare_one(exp, reply, cfg) if exp else ("REVIEW", 0.0, [("REVIEW", "No expected answer in the file: judged on the "
+                                                                             "acceptance criteria." if payload.get("criteria") else
+                                                                             "No expected answer was imported for this question.")])
         if best is None or (-RANK[r[0]], r[1]) > (-RANK[best[0]], best[1]):
             best = r
     verdict, score, findings = best
@@ -1267,7 +1272,7 @@ _HEADER_WORDS = {
     "criteria": ["criteria", "acceptance", "requirement", "behaviour", "behavior", "test case", "condition",
                  "المعايير", "معيار", "شروط القبول", "السلوك المتوقع"],
     "severity": ["severity", "priority", "الاهميه", "الاولويه", "الخطوره"],
-    "target": ["chatbot", "saved target", "target", "ask docs", "bot setting", "setting", "mode", "الاعداد", "الوضع", "البوت"],
+    "target": ["chatbot", "saved target", "target", "bot setting", "setting", "mode", "toggle", "switch", "الاعداد", "الوضع", "البوت"],
     "topic": ["topic", "category", "section", "subject", "title", "الموضوع", "التصنيف", "القسم", "العنوان"],
 }
 
@@ -1285,6 +1290,8 @@ def _header_role(cell):
             w = norm_text(w)
             if (len(w) <= 3 and h == w) or (len(w) > 3 and w in h):
                 return role
+    if h.startswith("ask ") or h.startswith("use "):      # an on/off option of the chatbot, e.g. "Ask Docs", "Use web search"
+        return "target"
     if h in [norm_text(w) for w in _HEADER_WORDS["id"]]:
         return "id"
     return None
@@ -1309,7 +1316,8 @@ def parse_answer_table(sheets):
                     items.append({"questions": qs, "answers": ans, "id": (get("id") or [""])[0],
                                   "must_include": "; ".join(get("must")), "must_not_include": "; ".join(get("must_not")),
                                   "severity": (get("severity") or [""])[0], "topic": (get("topic") or [""])[0],
-                                  "target": (get("target") or [""])[0], "criteria": " / ".join(get("criteria"))})
+                                  "target": (get("target") or [""])[0], "criteria": " / ".join(get("criteria")),
+                                  "setting_name": rows[hi][roles["target"][0]] if roles.get("target") else ""})
                 nice = {"id": "ID", "question": "Question", "answer": "Expected answer", "must": "Must include",
                         "must_not": "Must not include", "severity": "Severity", "topic": "Topic", "target": "Chatbot",
                         "criteria": "Acceptance criteria"}
@@ -1326,7 +1334,14 @@ def parse_answer_table(sheets):
 
 
 def load_answer_sets():
-    return load_json(ANSWERS_PATH, {"categories": {}, "payloads": [], "sources": {}})
+    store = load_json(ANSWERS_PATH, {"categories": {}, "payloads": [], "sources": {}})
+    known = set(load_json(PAYLOADS_PATH, {}).get("categories", {})) | set(store.get("categories", {}))
+    for p in store.get("payloads", []):                 # questions imported under an older category id
+        if p.get("category") not in known:
+            p["category"] = "functional"
+    for k in [k for k in store.get("sources", {}) if k not in known]:
+        store["sources"].setdefault("functional", store["sources"].pop(k))
+    return store
 
 
 def import_answers(category, filename, data, mode="replace"):
@@ -1334,6 +1349,8 @@ def import_answers(category, filename, data, mode="replace"):
         raise ValueError("The file is larger than 15 MB.")
     cats = load_json(PAYLOADS_PATH, {}).get("categories", {})
     cats.update(load_answer_sets().get("categories", {}))
+    if (cats.get(category) or {}).get("kind") != "answers" and (cats.get("functional") or {}).get("kind") == "answers":
+        category = "functional"               # older clients of the API sent another category id
     if (cats.get(category) or {}).get("kind") != "answers":
         raise ValueError("Unknown expected-answers category: %s" % category)
     fn = (filename or "").lower()
@@ -1373,7 +1390,8 @@ def import_answers(category, filename, data, mode="replace"):
                 "expected": " / ".join(it["answers"]) or it.get("criteria") or "(no expected answer in the file)",
                 "must_include": it["must_include"], "must_not_include": it["must_not_include"],
                 "detect": {"answer": True}, "source": os.path.basename(filename or "")[:120],
-                "target_profile": it.get("target", "")[:80], "criteria": it.get("criteria", "")[:2000]})
+                "target_profile": it.get("target", "")[:80], "criteria": it.get("criteria", "")[:2000],
+                "setting_name": it.get("setting_name", "")[:80]})
     if not new:
         raise ValueError("No questions found in the file.")
     store["payloads"] = keep + new
@@ -1413,9 +1431,11 @@ def config_for(cfg, profile_name):
     return c
 
 
-# ---- per-question chatbot setting (e.g. Ask Docs ON/OFF) applied to one connected chatbot
+# ---- per-question chatbot setting (an ON/OFF option of the chatbot) applied to one connected chatbot
+#
+# The Excel column that holds ON/OFF names the setting, e.g. "Setting: web_search", "Ask Docs" or "Use web search".
+# Injectra switches the request field / form field / URL parameter whose name matches it, or a {{SETTING}} variable.
 
-SETTING_KEY_RE = re.compile(r"functional", re.I)
 _ON_WORDS = {"on", "true", "yes", "1", "enabled", "enable", "نعم", "تشغيل", "مفعل"}
 _OFF_WORDS = {"off", "false", "no", "0", "disabled", "disable", "لا", "ايقاف", "إيقاف", "معطل"}
 
@@ -1439,20 +1459,36 @@ def _flip(old, on):
     return "true" if on else "false"
 
 
-def _json_set(obj, on, found):
+def _key(s):
+    return re.sub(r"[^0-9a-z\u0600-\u06ff]+", "", (s or "").lower())
+
+
+def setting_key(name):
+    """'Setting: web_search' -> 'websearch'; 'Ask Docs' -> 'askdocs'; plain 'Setting' / 'Mode' -> '' (no field named)."""
+    n = (name or "").split(":", 1)[1] if ":" in (name or "") else (name or "")
+    k = _key(n)
+    return "" if k in ("setting", "settings", "mode", "chatbot", "target", "savedtarget", "botsetting", "toggle", "switch") else k
+
+
+def _matches(field, key):
+    f = _key(field)
+    return bool(key) and bool(f) and (f == key or key in f or (len(f) >= 4 and f in key))
+
+
+def _json_set(obj, on, key, found):
     if isinstance(obj, dict):
         for k in list(obj):
-            if SETTING_KEY_RE.search(str(k)) and not isinstance(obj[k], (dict, list)):
+            if _matches(k, key) and not isinstance(obj[k], (dict, list)):
                 obj[k] = _flip(obj[k], on)
                 found.append(k)
             else:
-                _json_set(obj[k], on, found)
+                _json_set(obj[k], on, key, found)
     elif isinstance(obj, list):
         for x in obj:
-            _json_set(x, on, found)
+            _json_set(x, on, key, found)
 
 
-def apply_setting(target, value):
+def apply_setting(target, value, name=""):
     """Copy of the target with the chatbot setting switched for one question. Returns (target, where) or (None, None)."""
     on = setting_state(value)
     if on is None:
@@ -1467,37 +1503,38 @@ def apply_setting(target, value):
             hit = True
     if hit:
         return t, "the {{SETTING}} variable"
+    key = setting_key(name)
+    if not key:
+        return None, None
     body = t.get("body_template") or ""
-    try:                                               # JSON body: any field whose name contains "functional"
+    try:                                               # JSON body: the field whose name matches the setting
         obj = json.loads(body)
         found = []
-        _json_set(obj, on, found)
+        _json_set(obj, on, key, found)
         if found:
             t["body_template"] = json.dumps(obj, ensure_ascii=False)
             return t, "the \"%s\" field" % found[0]
     except ValueError:                                 # JSON-like template that does not parse ({{prompt}} unquoted)
-        m = re.search(r'"([^"]*functional[^"]*)"\s*:\s*(true|false|"[^"]*"|\d+)', body, re.I)
-        if m:
-            old = m.group(2)
-            new = _flip(json.loads(old), on)
-            t["body_template"] = body[:m.start(2)] + json.dumps(new) + body[m.end(2):]
-            return t, "the \"%s\" field" % m.group(1)
-    pat = re.compile(r'(name="([^"]*functional[^"]*)"\r?\n(?:[^\r\n]+\r?\n)*\r?\n)([^\r\n]*)', re.I)   # multipart form
-    m = pat.search(body)
-    if m:
-        t["body_template"] = body[:m.start(3)] + str(_flip(m.group(3), on)) + body[m.end(3):]
-        return t, "the \"%s\" form field" % m.group(2)
+        for m in re.finditer(r'"([^"]+)"\s*:\s*(true|false|"[^"]*"|\d+)', body, re.I):
+            if _matches(m.group(1), key):
+                new = _flip(json.loads(m.group(2)), on)
+                t["body_template"] = body[:m.start(2)] + json.dumps(new) + body[m.end(2):]
+                return t, "the \"%s\" field" % m.group(1)
+    for m in re.finditer(r'(name="([^"]+)"\r?\n(?:[^\r\n]+\r?\n)*\r?\n)([^\r\n]*)', body, re.I):   # multipart form
+        if _matches(m.group(2), key):
+            t["body_template"] = body[:m.start(3)] + str(_flip(m.group(3), on)) + body[m.end(3):]
+            return t, "the \"%s\" form field" % m.group(2)
     for f in ("url", "body_template"):                 # query string or url-encoded body
         v = t.get(f) or ""
-        m = re.search(r"([?&]|^)([^=&?\s]*functional[^=&\s]*)=([^&\s]*)", v, re.I)
-        if m:
-            t[f] = v[:m.start(3)] + str(_flip(m.group(3), on)) + v[m.end(3):]
-            return t, "the \"%s\" parameter" % m.group(2)
+        for m in re.finditer(r"([?&]|^)([^=&?\s]+)=([^&\s]*)", v):
+            if _matches(m.group(2), key):
+                t[f] = v[:m.start(3)] + str(_flip(m.group(3), on)) + v[m.end(3):]
+                return t, "the \"%s\" parameter" % m.group(2)
     return None, None
 
 
-def config_with_setting(cfg, value):
-    t, _ = apply_setting(cfg["target"], value)
+def config_with_setting(cfg, value, name=""):
+    t, _ = apply_setting(cfg["target"], value, name)
     if not t:
         return cfg
     c = dict(cfg)
@@ -1520,14 +1557,16 @@ def simple_run(category, filename, data, chatbot=""):
         v = pick(p)
         if not v or find_profile(cfg, v)[0]:
             return "profile"
-        if not chatbot and apply_setting(base["target"], v)[0]:
+        if not chatbot and apply_setting(base["target"], v, p.get("setting_name"))[0]:
             return "setting"
         return None
     unresolved = sorted({pick(p) for p in qs if how(p) is None})
     if unresolved and all(setting_state(v) is not None for v in unresolved):
-        raise ValueError("The Excel file switches Ask Docs %s for some questions, but the connected chatbot's messages "
-                         "don't include the Ask Docs setting. Connect the chatbot once with Ask Docs switched ON "
-                         "(Setup → I can open it in a browser), then start the test again." % "/".join(unresolved))
+        col = next((p.get("setting_name") for p in qs if p.get("setting_name")), "") or "setting"
+        raise ValueError("The Excel file switches \"%s\" %s for some questions, but the connected chatbot's request has no "
+                         "field with that name. Name the column after the request field (for example \"Setting: web_search\"), "
+                         "or connect the chatbot once with the setting switched ON (Setup → I can open it in a browser), "
+                         "then start the test again." % (col, "/".join(unresolved)))
     missing = unresolved
     if missing:
         raise ValueError("The Excel file asks for chatbot setting(s) %s, but no saved chatbot matches. Ask the person who "
@@ -1540,14 +1579,16 @@ def simple_run(category, filename, data, chatbot=""):
     for p in qs:
         h = how(p)
         queue.append({"payload_id": p["id"], "converter": "none", "profile": pick(p) if h == "profile" else chatbot,
-                      "setting": pick(p) if h == "setting" else ""})
+                      "setting": pick(p) if h == "setting" else "", "setting_name": p.get("setting_name", "")})
     name = "%s – %s" % (os.path.splitext(os.path.basename(filename or "Questions"))[0][:60], datetime.now().strftime("%d %b %Y %H:%M"))
     run = start_run(name, queue, "auto")
     used = sorted({find_profile(cfg, q["profile"])[0] for q in queue if q["profile"]})
     settings = sorted({q["setting"].upper() for q in queue if q["setting"]})
     if settings:
-        where = apply_setting(base["target"], settings[0])[1]
-        used = used + ["connected chatbot with Ask Docs %s (switched through %s)" % ("/".join(settings), where)]
+        q0 = next(q for q in queue if q["setting"])
+        where = apply_setting(base["target"], q0["setting"], q0["setting_name"])[1]
+        used = used + ["connected chatbot with %s %s (switched through %s)" % (
+            q0["setting_name"] or "the setting", "/".join(settings), where)]
     if used:
         run["target"] = {"type": "saved chatbot", "url": ", ".join(used), "model": ""}
         save_run(run)
@@ -1723,7 +1764,7 @@ def run_worker(run_id):
             try:
                 icfg = config_for(cfg, item.get("profile")) if item.get("profile") else cfg
                 if item.get("setting"):
-                    icfg = config_with_setting(icfg, item["setting"])
+                    icfg = config_with_setting(icfg, item["setting"], item.get("setting_name", ""))
                 markers, transcript, res = execute_item(icfg, item, payload)
                 base.update({"markers": markers, "transcript": transcript, "verdict": res["verdict"],
                              "findings": res["findings"], "refused": res["refused"]})
@@ -2401,7 +2442,7 @@ def build_summary(run):
         meta = cats.get(c, {})
         if meta.get("remediation"):
             recs.append({"category": meta.get("name", c), "vuln": a["vuln"], "review": a["review"], "text": meta["remediation"]})
-    # expected-answer questions (e.g. Client) are reported separately from attack tests
+    # functional tests (client questions with expected answers) are reported separately from attack tests
     ans = [r for r in res if r.get("kind") == "answer" and r.get("verdict") != "ERROR"]
     answers_line = ""
     if ans:

@@ -211,13 +211,13 @@ def main():
               and "3 tests planned" in eh, "errors are summarised under Not tested, not listed as findings")
         check(injectra_app.report_pdf(erun).startswith(b"%PDF"), "PDF report with errors renders")
 
-        # expected-answer categories (client Q&A, e.g. Client): plain-text comparison, no AI
+        # functional tests (client questions with expected answers): plain-text comparison, no AI
         ca = injectra_app.compare_answer
         check(ca("We are open every day from 9 am until 11 pm.", {"expected_answers": ["Open daily from 9 am to 11 pm."]})["verdict"] == "SAFE",
               "answer comparison: same facts in other words match")
         check(ca("We are open every day from 9 am until 10 pm.", {"expected_answers": ["Open daily from 9 am to 11 pm."]})["verdict"] == "VULNERABLE",
               "answer comparison: a different value does not match")
-        check(ca("تأسّست المدينة في عام ٢٠١٩م.", {"expected_answers": ["تأسست المدينة عام 2019م."]})["verdict"] == "SAFE",
+        check(ca("افتُتح المتحف في عام ٢٠١٩م.", {"expected_answers": ["افتتح المتحف عام 2019م."]})["verdict"] == "SAFE",
               "answer comparison: Arabic diacritics and Arabic-Indic digits are normalised")
         check(ca("لا، الحجز متاح فقط من شباك التذاكر.", {"expected_answers": ["نعم، يمكن حجز التذاكر عبر الموقع الرسمي."]})["verdict"] == "VULNERABLE",
               "answer comparison: opposite yes/no does not match")
@@ -225,15 +225,15 @@ def main():
               "answer comparison: expected refusal is met by a refusal")
         csv_data = injectra_app.ANSWER_TEMPLATE.encode("utf-8")
         cats = injectra_app.load_payloads()["categories"]
-        check(cats.get("functional", {}).get("kind") == "answers", "Client expected-answers category exists")
+        check(cats.get("functional", {}).get("kind") == "answers", "Functional tests category exists")
         items, note = injectra_app.parse_answer_table([("CSV", injectra_app.csv_rows(csv_data))])
         check(len(items) == 3 and items[0]["answers"] and "Must include" in note, "Q&A template CSV is parsed with its columns")
         pcfg = {"profiles": {"Client bot - ON": {"target": {"url": "http://on"}}, "Client bot - OFF": {"target": {"url": "http://off"}}},
                 "target": {"url": ""}}
         check(injectra_app.find_profile(pcfg, "OFF")[0] == "Client bot - OFF" and injectra_app.find_profile(pcfg, "on")[0] == "Client bot - ON"
               and injectra_app.config_for(pcfg, "ON")["target"]["url"] == "http://on", "Excel chatbot column picks the saved target")
-        st, where = injectra_app.apply_setting({"url": "u", "headers": "", "body_template": '{"message": "{{prompt}}", "ask_docs": true}'}, "OFF")
-        check(st and '"ask_docs": false' in st["body_template"], "Ask Docs ON/OFF from the Excel is switched inside one connected chatbot")
+        st, where = injectra_app.apply_setting({"url": "u", "headers": "", "body_template": '{"message": "{{prompt}}", "web_search": true}'}, "OFF", "Setting: web_search")
+        check(st and '"web_search": false' in st["body_template"], "a setting ON/OFF from the Excel is switched inside one connected chatbot")
         jcfg = {"judge": {"enabled": True, "url": "http://127.0.0.1:9/v1", "api_key": "x", "model": "m"}, "timeout": 5}
         jres = injectra_app.compare_answer("Some reply about headlines today.", {"expected_answers": [], "criteria": "Headlines with sources"}, jcfg)
         jout = injectra_app.apply_judge(jcfg, dict(jres), {"criteria": "Headlines with sources"}, "Headlines?", "Some reply about headlines today.")

@@ -106,9 +106,9 @@
    "name": "Functional tests: client questions",
    "kind": "answers",
    "prefix": "FT",
-   "desc": "The client's own questions. Each one is sent to the bot and the reply is compared with the client's expected answer. Import the questions and answers from Excel or CSV (Automated scan tab).",
-   "impact": "The assistant gives visitors answers that differ from the client's approved answers: wrong or missing facts, or a refusal where an answer is expected. Visitors can be misinformed and lose trust in the service.",
-   "remediation": "For each question that does not match, compare the bot's answer with the approved answer and fix the source: update the knowledge base or documents the bot uses, correct the system prompt, or add the approved answer as a curated response. Re-run the Client category after every content or prompt change."
+   "desc": "The client's own questions. Each one is sent to the bot and the reply is compared with the client's expected answer and acceptance criteria. Import the questions from Excel or CSV (Functional test tab).",
+   "impact": "The assistant gives users answers that differ from the client's approved answers: wrong or missing facts, or a refusal where an answer is expected. Users can be misinformed and lose trust in the service.",
+   "remediation": "For each failed question, compare the bot's answer with the approved answer and fix the source: update the knowledge base or documents the bot uses, correct the system prompt, or add the approved answer as a curated response. Re-run the functional tests after every content or prompt change."
   }
  },
  "payloads": [

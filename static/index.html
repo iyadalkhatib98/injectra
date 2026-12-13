@@ -11,7 +11,7 @@
 header{background:#111827;color:#fff;display:flex;align-items:center;gap:24px;padding:0 20px;height:54px;position:sticky;top:0;z-index:5}
 .brand{font-weight:700;font-size:17px;letter-spacing:.2px}.brand span{color:#a5b4fc}
 nav{display:flex;gap:0;height:100%;min-width:0}nav button{background:none;border:0;color:#cbd5e1;font:inherit;padding:0 10px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
-@media (max-width:1240px){nav button{padding:0 8px}header{gap:14px}.tpill{max-width:220px}nav .lg{display:none}nav .sh{display:inline}}nav .sh{display:none}
+nav .sh{display:none}@media (max-width:1240px){nav button{padding:0 8px}header{gap:14px}.tpill{max-width:220px}nav .lg{display:none}nav .sh{display:inline}}
 nav button.on{color:#fff;border-bottom-color:#818cf8}nav button:hover{color:#fff}
 .tpill{margin-left:auto;font-size:12px;background:#1f2937;border-radius:20px;padding:4px 12px;color:#cbd5e1;max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tpill b{color:#86efac}.tpill.none b{color:#fca5a5}
@@ -106,7 +106,7 @@ details.panel>summary{cursor:pointer;font-size:15px}
     <h2 style="font-size:24px">Functional test: the client's questions</h2>
     <p class="sub">Three steps. Each question gets <b>PASSED</b> or <b>FAILED</b> with the reason. <span id="s-judge"></span></p>
     <div class="step"><span class="num">1</span><div class="grow"><b>Choose the Excel file with the questions</b>
-      <div class="small muted" style="margin:4px 0 10px">The file has the questions and the expected answers. If it has an <b>Ask Docs</b> (or <b>Chatbot</b>) column, each question is sent to the right chatbot setting automatically.</div>
+      <div class="small muted" style="margin:4px 0 10px">The file has the questions and the expected answers. If it has a <b>Setting</b> (or <b>Chatbot</b>) column, each question is sent with the right chatbot setting automatically.</div>
       <input type="file" id="s-file" accept=".xlsx,.xlsm,.csv" style="font-size:15px"></div></div>
     <div class="step"><span class="num">2</span><div class="grow"><b>Which chatbot?</b>
       <div class="small muted" style="margin:4px 0 10px">Leave it on <b>Automatic</b> to follow the Excel file. If you choose a chatbot here, <b>all</b> questions go to that chatbot.</div>
@@ -503,7 +503,7 @@ async function simplePoll(){const r=await api("/api/runs/"+SRUN),c=r.counts,done
       <a class="btn big" href="/api/runs/${r.id}/report.html" target="_blank" onclick="return pendingOk(${c.REVIEW})">Open the report</a></div>`}
   else $("#s-done").innerHTML=""}
 
-// ---------- expected answers (client Q&A, e.g. Client)
+// ---------- functional tests (client questions with expected answers)
 function isAns(p){return !!(p&&p.detect&&p.detect.answer)}
 function ansCats(){return Object.entries(P.categories).filter(([k,c])=>c.kind==="answers")}
 const ALABEL={VULNERABLE:"FAILED",SAFE:"PASSED",REVIEW:"NEEDS REVIEW",ERROR:"ERROR",EXCLUDED:"EXCLUDED",INFO:"INFO"};

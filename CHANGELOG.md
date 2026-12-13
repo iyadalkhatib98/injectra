@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 (2026-12-13)
+
+### Changed
+- Functional tests are fully generic: the category is *Functional tests: client questions* (prefix `FT`), and the ON/OFF **Setting** column names the request field it switches (`Setting: web_search`), or any column such as *Ask Docs* / *Use web search*. Questions imported with an older version are kept and moved to the new category automatically.
+- README screenshots use a fictional demo client.
+
 ## 1.6.0 (2026-12-13)
 
 ### Changed
@@ -16,7 +22,7 @@
 - **Acceptance criteria column** in the Excel (headers such as *Acceptance criteria*, *Expected behaviour*, *Test case*, *المعايير*): the client's own requirement for each question, given to the AI judge and shown in the report.
 
 ### Changed
-- Functional-test wording everywhere: **PASSED / FAILED / NEEDS REVIEW**, a *Functional test report* with a pass rate, and the first tab is now **✅ Functional test**. The category is renamed *Functional tests: client questions*. Security tests are unchanged.
+- Functional-test wording everywhere: **PASSED / FAILED / NEEDS REVIEW**, a *Functional test report* with a pass rate, and the first tab is now **✅ Functional test**. The category is renamed *Functional tests*. Security tests are unchanged.
 
 ## 1.4.1 (2026-12-10)
 
@@ -28,18 +34,18 @@
 ## 1.4.0 (2026-12-09)
 
 ### Added
-- **One connection for both Ask Docs settings.** When the Excel file has an *Ask Docs* column (ON/OFF) and no saved chatbot matches, Injectra switches the setting inside the connected chatbot's own request for each question: any JSON field, form field or URL parameter whose name contains "functional" (true/false, on/off, 1/0, kept in the same style), or a `{{SETTING}}` / `{{SETTING_BOOL}}` variable in the request. Connect the chatbot once with Ask Docs switched ON, then one file and one scan cover both settings. If the request has no such setting, the test does not start and says what to do.
+- **One connection for both values of a chatbot setting.** When the Excel file has a *Setting* column (ON/OFF) and no saved chatbot matches, Injectra switches the setting inside the connected chatbot's own request for each question: the JSON field, form field or URL parameter named by the column (true/false, on/off, 1/0, kept in the same style), or a `{{SETTING}}` / `{{SETTING_BOOL}}` variable in the request. One file and one scan cover both settings. If the request has no such setting, the test does not start and says what to do.
 
 ## 1.3.1 (2026-12-09)
 
 ### Changed
-- Simple test: a chatbot chosen in step 2 is now used for every question, even when the Excel file has an *Ask Docs* / *Chatbot* column. *Automatic* still follows the file.
+- Simple test: a chatbot chosen in step 2 is now used for every question, even when the Excel file has a *Setting* / *Chatbot* column. *Automatic* still follows the file.
 
 ## 1.3.0 (2026-12-08)
 
 ### Added
 - **Simple test page** (first tab, opens by default once a chatbot is set up): choose the Excel file, click **Start the test**, then download the PDF. Big counters show correct answers, wrong answers and answers a person needs to check; **Check answers** opens the review list with *Correct answer* / *Wrong answer* buttons.
-- **One Excel file for several chatbot settings:** an *Ask Docs* (or *Chatbot*) column sends each question to the matching saved target, e.g. `OFF` → "Client bot - OFF", `ON` → "Client bot - ON". The test does not start if a setting has no saved target, and says which one to add.
+- **One Excel file for several chatbot settings:** a *Setting* (or *Chatbot*) column sends each question to the matching saved target, e.g. `OFF` → "Client bot - OFF", `ON` → "Client bot - ON". The test does not start if a setting has no saved target, and says which one to add.
 
 ### Fixed
 - Streaming (SSE) replies no longer include text from start/end/metadata events (for example a mode name such as "general" before and after the answer).
@@ -53,7 +59,7 @@
 ## 1.2.0 (2026-12-08)
 
 ### Added
-- **Client category: client questions with expected answers.** Import the client's questions and approved answers from Excel (.xlsx) or CSV (Automated scan tab → *Client questions & expected answers*, with a downloadable template). Each question is sent to the bot and the reply is compared with the expected answer without any AI: Arabic and English normalisation, key facts (numbers, years, names, links), different values for the same thing, yes/no polarity, refusals (both directions), reply language, optional *Must include* / *Must not include* columns, and coverage of the expected answer's words and word pairs. Results are **MATCH**, **NO MATCH** or **PARTIAL** (human review).
+- **Functional tests: client questions with expected answers.** Import the client's questions and approved answers from Excel (.xlsx) or CSV (Automated scan tab → *Client questions & expected answers*, with a downloadable template). Each question is sent to the bot and the reply is compared with the expected answer without any AI: Arabic and English normalisation, key facts (numbers, years, names, links), different values for the same thing, yes/no polarity, refusals (both directions), reply language, optional *Must include* / *Must not include* columns, and coverage of the expected answer's words and word pairs. Results are **MATCH**, **NO MATCH** or **PARTIAL** (human review).
 - Arabic and English column headers are recognised; several answer columns (e.g. Arabic and English) count as alternatives, and the best match wins.
 - Imported questions are stored only in the local `data/` folder (git-ignored), never in the repository.
 - Manual testing, the scan view and the PDF/HTML reports show the question, the expected answer and the bot's answer side by side; a scan that only contains client questions produces a *Chatbot answer test report* with a match rate.

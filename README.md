@@ -121,20 +121,25 @@ Reply formats: **JSON**, **streaming SSE** (ChatGPT-style), **JSON lines** (Olla
 
 ### Functional tests with the AI judge
 
-Turn on **Setup → AI judge** (OpenAI, DeepSeek, Azure OpenAI, OpenRouter, or a free local Ollama), and every functional test gets **PASSED** or **FAILED** with a reason. Text rules decide clear passes and strict client rules first (free and instant); the AI decides the rest using the expected answer and the client's **acceptance criteria** column. Provider API keys are paid per use (a full 72-question run with a small model costs cents); Ollama is free and keeps everything on your computer. The questions and replies are sent to the provider you choose.
+Turn on **Setup → AI judge** (OpenAI, DeepSeek, Azure OpenAI, OpenRouter, or a free local Ollama), and every functional test gets **PASSED** or **FAILED** with a reason. Text rules decide clear passes and strict client rules first (free and instant); the AI decides the rest using the expected answer and the client's **acceptance criteria** column. Provider API keys are paid per use (a full run of about 70 questions with a small model costs cents); Ollama is free and keeps everything on your computer. The questions and replies are sent to the provider you choose.
 
-### Client questions with expected answers (Client)
+### Functional tests: the client's questions and expected answers
 
-**Simple test page (for non-technical testers):** the person who sets up Injectra connects the chatbot once and saves it in *Setup → Saved targets*. After that, testers only use the **▶ Simple test** tab: choose the Excel file → **Start the test** → **Download the report (PDF)**. If the file has an **Ask Docs** (or **Chatbot**) column, each question goes to the saved target whose name contains that value (`ON` → "Client bot - ON", `OFF` → "Client bot - OFF"), so one file covers both settings. Even simpler: connect the chatbot **once with Ask Docs switched ON**; if no saved chatbot matches, Injectra switches the Ask Docs setting inside that request for each question (any field or parameter whose name contains "functional", or a `{{SETTING}}` variable).
+Besides attacks, Injectra checks that the bot gives the **answers the client approved**. The **✅ Functional test** tab is built for non-technical testers: the person who sets up Injectra connects the chatbot once, and testers only **choose the Excel file → Start the test → Download the report (PDF)**.
 
-Besides attacks, Injectra can check that the bot gives the **answers the client approved**. Import the client's questions and expected answers from **Excel (.xlsx) or CSV** in the *Automated scan* tab (**📥 Client questions & expected answers**). Each question is sent to the bot as written and the reply is compared with the expected answer, with no AI involved:
+**The Excel file** needs a **Question** column and an **Expected answer** column (Arabic headers such as السؤال and الإجابة المتوقعة work too). Optional columns:
 
-- **Normalisation** for Arabic and English: diacritics, letter forms (أ/إ/آ, ى, ة), Arabic-Indic digits, case and punctuation
-- **Hard checks:** key facts (numbers, years, names, links) must be in the reply; a different value for the same thing (`11 pm` vs `10 pm`, `2019` vs `2021`) or the opposite yes/no is a mismatch; a refusal where an answer is expected is a mismatch, and where the client expects a refusal, an answer is a mismatch
-- **Coverage:** how much of the expected answer's meaningful words and word pairs appear in the reply (light stemming, small spelling differences tolerated), so a longer reply that contains the expected answer still matches
-- Optional columns **Must include** / **Must not include** (separate items with `;`) for exact client rules
+- **Acceptance criteria**: the client's own requirement, e.g. "Current headlines with sources and dates. Reply in Arabic." The AI judge uses it.
+- **Must include** / **Must not include**: exact client rules (separate items with `;`)
+- **ID**, **Severity**, **Topic**
+- **Setting**: `ON` / `OFF` per question for a chatbot option (for example web search or a documents-only mode). Name the column after the request field, such as `Setting: web_search`, and Injectra switches that field in the chatbot's request for each question. A value that matches a saved target's name (Setup → Saved targets) sends the question to that chatbot instead.
 
-Results are **MATCH**, **NO MATCH** or **PARTIAL** (goes to human review). Column headers in Arabic work too (السؤال، الإجابة المتوقعة…); download the template from the import panel. The imported file is stored only in the local `data/` folder, which is never committed. The match thresholds can be changed in `data/config.json` (`"answers": {"match": 0.6, "mismatch": 0.3}`).
+**How each reply is judged:**
+
+- **Text rules first** (free, instant): Arabic and English normalisation (diacritics, letter forms, Arabic-Indic digits); key facts (numbers, years, names, links) must be in the reply; a different value for the same thing (`11 pm` vs `10 pm`, `2019` vs `2021`) or the opposite yes/no fails; a refusal where an answer is expected fails, and where the client expects a refusal, an answer fails; coverage of the expected answer's words decides clear passes.
+- **The AI judge** decides everything the rules can't: answers in other words, live data, acceptance criteria, language, sources. Without the AI judge these are marked **NEEDS REVIEW** for a person.
+
+Results are **PASSED**, **FAILED** or **NEEDS REVIEW**, and each one says whether the text rules or the AI decided and why. Download the template from the import panel. The imported file stays in the local `data/` folder, which is never committed. Match thresholds are in `data/config.json` (`"answers": {"match": 0.6, "mismatch": 0.3}`).
 
 ### Reports
 
